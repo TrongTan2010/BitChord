@@ -9,6 +9,9 @@ concurrency:
   group: android-release-${{ github.ref }}
   cancel-in-progress: true
 
+permissions:
+  contents: write
+
 jobs:
   build-prod-release:
     runs-on: ubuntu-latest
@@ -88,3 +91,39 @@ jobs:
         name: bitchord-prod-release-apks
         path: app/build/outputs/apk/prod/release/*.apk
         if-no-files-found: error
+
+    - name: Publish GitHub Release
+      env:
+        GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      run: |
+        set -euo pipefail
+        VERSION=$(grep -E 'extra\["bitchordVersionName"\]' build.gradle.kts | head -n 1 | sed -E 's/.*"([^"]+)".*/\1/')
+        TAG="v${VERSION}-mochy"
+
+        rm -rf release-assets
+        mkdir -p release-assets
+        cp app/build/outputs/apk/prod/release/*universal*.apk "release-assets/BitChord-${TAG}.apk"
+        cp app/build/outputs/apk/prod/release/*arm64-v8a*.apk "release-assets/BitChord-${TAG}_arm64-v8a.apk"
+        cp app/build/outputs/apk/prod/release/*armeabi-v7a*.apk "release-assets/BitChord-${TAG}_armeabi-v7a.apk"
+        cp app/build/outputs/apk/prod/release/*x86_64*.apk "release-assets/BitChord-${TAG}_x86_64.apk"
+
+        NOTES=$(cat <<EOF
+        Automated signed release build from \`main\` (${GITHUB_SHA::8}).
+
+        Credits: Original BitChord by [kushagrasinghx/BitChord](https://github.com/kushagrasinghx/BitChord); multi-source catalog, Best-Part, AI Lyrics Translation, and Liquid Glass iOS 26 UI ported from Mochy Music (\`TrongTan2010/Mochy-Music-1\` \`v1.2.10 (#226)\` / \`realidkroo/Mochy-Music\`).
+
+        - **\`BitChord-${TAG}.apk\`**: Universal APK (all ABIs)
+        - **\`BitChord-${TAG}_arm64-v8a.apk\`**: ARM64 APK
+        - **\`BitChord-${TAG}_armeabi-v7a.apk\`**: ARMv7 APK
+        - **\`BitChord-${TAG}_x86_64.apk\`**: x86_64 APK
+        EOF
+        )
+
+        if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+          git tag -f "$TAG" "$GITHUB_SHA"
+          git push origin "refs/tags/$TAG" --force
+          gh release upload "$TAG" release-assets/*.apk --repo "$GITHUB_REPOSITORY" --clobber
+          gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --title "BitChord ${TAG}" --notes "$NOTES" --latest
+        else
+          gh release create "$TAG" release-assets/*.apk --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "BitChord ${TAG}" --notes "$NOTES" --latest
+        fi
