@@ -1625,4 +1625,29 @@
     <string name="replay_year_summary_minutes">Minutes écoutées</string>
     <string name="replay_year_mute">Couper le son de la story</string>
     <string name="replay_year_unmute">Réactiver le son de la story</string>
+
+    <string name="soundcloud_sign_in">Se connecter à SoundCloud</string>
+    <string name="soundcloud_connect_subtitle">Connectez-vous pour synchroniser vos favoris et playlists, ou écoutez directement sans compte.</string>
+    <string name="soundcloud_disconnect">Déconnecter</string>
+    <string name="soundcloud_use_oauth_token">Utiliser un jeton OAuth</string>
+    <string name="soundcloud_oauth_hint">Collez la valeur oauth_token depuis soundcloud.com</string>
+    <string name="spotify_search_sign_in">Connectez votre compte Spotify (sp_dc) dans les Paramètres pour rechercher et charger votre bibliothèque.</string>
+    <string name="ai_lyrics_settings_title">Traduction des paroles par IA</string>
+    <string name="ai_lyrics_settings_subtitle">Configurer Gemini AI Studio ou des modèles compatibles OpenAI pour traduire les paroles</string>
+    <string name="ai_lyrics_provider">Fournisseur d’IA</string>
+    <string name="ai_lyrics_api_key">Clé API</string>
+    <string name="ai_lyrics_base_url">URL du point de terminaison</string>
+    <string name="ai_lyrics_model">Modèle</string>
+    <string name="ai_lyrics_test_key">Tester la clé</string>
+    <string name="ai_lyrics_fetch_models">Récupérer les modèles</string>
+    <string name="ai_lyrics_search_models">Rechercher des modèles</string>
+    <string name="liquid_glass_dynamic_tint">Teinte dynamique du verre</string>
+    <string name="liquid_glass_dynamic_tint_subtitle">Teinter en douceur le verre Liquid Glass selon la pochette en cours</string>
+    <string name="liquid_glass_accent">Teinte d’accent du verre</string>
+    <string name="liquid_glass_corner_radius">Rayon des coins du verre</string>
+    <string name="liquid_glass_blur_intensity">Intensité du flou du verre</string>
+    <string name="mini_player_buttons">Boutons du mini-lecteur</string>
+    <string name="mini_player_show_previous">Afficher le bouton Précédent</string>
+    <string name="mini_player_show_like">Afficher le bouton J’aime</string>
+    <string name="mini_player_show_next">Afficher le bouton Suivant</string>
 </resources>

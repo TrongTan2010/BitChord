@@ -103,6 +103,8 @@ fun GlassNavBar(
     onNext: () -> Unit,
     onPrevious: () -> Unit,
     onExpand: () -> Unit,
+    isLiked: Boolean = false,
+    onToggleLike: (() -> Unit)? = null,
     /** @see com.music.bitchord.data.listentogether.ListenTogether.State.controlsLocked */
     controlsLocked: Boolean = false,
     onBlockedControl: () -> Unit = {},
@@ -118,30 +120,19 @@ fun GlassNavBar(
     autoMixArtwork: (@Composable (String?, Modifier) -> Unit)? = null,
 ) {
     // Held for the same reason [tabs] is. The glass factory below closes over
-    // this shape, and a fresh RoundedCornerShape each pass means a fresh factory
-    // lambda, which the tab bar sees as a changed argument and recomposes on.
-    val pillShape = remember { RoundedCornerShape(percent = 50) }
+    // this shape, and a fresh shape each pass would defeat skipping.
+    val pillShape = rememberLiquidGlassPillShape()
     val contentColor = glassContentColor()
     val selectedColor = contentColor
     val unselectedColor = contentColor.copy(alpha = 0.65f)
     val haptics = rememberHaptics()
 
-    // The tab content lambdas below are captured once per contentKey and held
-    // until it changes, so a click handler that reached back to this call's
-    // `onTabSelected` would go stale the moment anything it closes over moved.
-    // Held through a state that is always current instead, which also keeps the
-    // handler out of the key.
     val currentOnTabSelected by rememberUpdatedState(onTabSelected)
-
-    // Search is the odd one out when collapsed: a circle of its own at the end
-    // of the row. It is the last tab in BitChord's order, which is where the
-    // shape wants it anyway. Expanded, it is folded back into the pill.
     val standaloneIndex = tabs.lastIndex
 
-    // A factory, not a value — see the note in FloatingTabBar's header. Each of
-    // the three surfaces gets its own glass modifier and so its own shape cache.
-    // The theme's own glass tint, as the liquid top bar has it — no white wash.
-    val glassSurface: @Composable () -> Modifier = { Modifier.liquidGlass(shape = pillShape) }
+    val glassSurface: @Composable () -> Modifier = remember(pillShape) {
+        { Modifier.liquidGlass(shape = pillShape) }
+    }
 
     FloatingTabBar(
         selectedTabKey = selectedIndex,
@@ -165,6 +156,8 @@ fun GlassNavBar(
                     onNext = onNext,
                     onPrevious = onPrevious,
                     onExpand = onExpand,
+                    isLiked = isLiked,
+                    onToggleLike = onToggleLike,
                     controlsLocked = controlsLocked,
                     onBlockedControl = onBlockedControl,
                     dock = dock,
@@ -187,6 +180,8 @@ fun GlassNavBar(
                     onNext = onNext,
                     onPrevious = onPrevious,
                     onExpand = onExpand,
+                    isLiked = isLiked,
+                    onToggleLike = onToggleLike,
                     controlsLocked = controlsLocked,
                     onBlockedControl = onBlockedControl,
                     dock = dock,
@@ -309,6 +304,8 @@ private fun GlassNowPlaying(
     onNext: () -> Unit,
     onPrevious: () -> Unit,
     onExpand: () -> Unit,
+    isLiked: Boolean = false,
+    onToggleLike: (() -> Unit)? = null,
     controlsLocked: Boolean,
     onBlockedControl: () -> Unit,
     dock: PlayerDock?,
@@ -445,54 +442,110 @@ private fun GlassNowPlaying(
                     color = secondary,
                 )
             }
-            if (isLoading) {
-                Box(Modifier.size(glyphSlot), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator(
-                        color = contentColor,
-                        strokeWidth = 2.dp,
-                        modifier = Modifier.size(if (isInline) 18.dp else 20.dp),
-                    )
+            val showPrevious by AppSettings.miniPlayerShowPrevious.collectAsStateWithLifecycle()
+            val showLike by AppSettings.miniPlayerShowLike.collectAsStateWithLifecycle()
+            val showNext by AppSettings.miniPlayerShowNext.collectAsStateWithLifecycle()
+            val dynamicTint = LocalDynamicGlassTint.current.value
+            val expandedButtonCount = 1 +
+                (if (showPrevious) 1 else 0) +
+                (if (showLike && onToggleLike != null) 1 else 0) +
+                (if (showNext) 1 else 0)
+            val effectiveSlot = if (!isInline && expandedButtonCount >= 3) 36.dp else glyphSlot
+            Spacer(Modifier.width(if (isInline) 4.dp else 6.dp))
+            androidx.compose.foundation.layout.Row(
+                horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (!isInline && showPrevious) {
+                    val prevMotion = rememberPlayerSkipMotion(active = animationsActive, reduceMotion = reduceAnimation)
+                    IconButton(
+                        onClick = {
+                            haptics.play(Haptic.SkipPrevious)
+                            prevMotion.onTap()
+                            onPrevious()
+                        },
+                        enabled = !controlsLocked,
+                        modifier = Modifier.size(effectiveSlot),
+                    ) {
+                        com.music.bitchord.ui.player.PlayerSkipGlyph(
+                            motion = prevMotion,
+                            contentDescription = stringResource(R.string.widget_previous),
+                            tint = contentColor.copy(alpha = if (controlsLocked) 0.3f else 1f),
+                            previous = true,
+                            modifier = Modifier
+                                .size(24.dp)
+                                .graphicsLayer { scaleY = 0.85f },
+                        )
+                    }
                 }
-            } else {
-                IconButton(
-                    onClick = {
-                        haptics.play(if (isPlaying) Haptic.Pause else Haptic.Resume)
-                        playPauseMotion.onTap()
-                        onPlayPause()
-                    },
-                    modifier = Modifier.size(glyphSlot),
-                ) {
-                    PlayerPlayPauseGlyph(
-                        motion = playPauseMotion,
-                        play = Icons.Rounded.PlayArrow,
-                        pause = Icons.Rounded.Pause,
-                        playPainter = rememberVectorPainter(Icons.Rounded.PlayArrow),
-                        pausePainter = rememberVectorPainter(Icons.Rounded.Pause),
-                        contentDescription = stringResource(if (isPlaying) R.string.pause else R.string.play),
-                        tint = contentColor,
-                        modifier = Modifier.size(glyphSize),
-                    )
+                if (isLoading) {
+                    Box(Modifier.size(effectiveSlot), contentAlignment = Alignment.Center) {
+                        CircularProgressIndicator(
+                            color = contentColor,
+                            strokeWidth = 2.dp,
+                            modifier = Modifier.size(if (isInline) 18.dp else 20.dp),
+                        )
+                    }
+                } else {
+                    IconButton(
+                        onClick = {
+                            haptics.play(if (isPlaying) Haptic.Pause else Haptic.Resume)
+                            playPauseMotion.onTap()
+                            onPlayPause()
+                        },
+                        modifier = Modifier.size(effectiveSlot),
+                    ) {
+                        PlayerPlayPauseGlyph(
+                            motion = playPauseMotion,
+                            play = Icons.Rounded.PlayArrow,
+                            pause = Icons.Rounded.Pause,
+                            playPainter = rememberVectorPainter(Icons.Rounded.PlayArrow),
+                            pausePainter = rememberVectorPainter(Icons.Rounded.Pause),
+                            contentDescription = stringResource(if (isPlaying) R.string.pause else R.string.play),
+                            tint = contentColor,
+                            modifier = Modifier.size(glyphSize),
+                        )
+                    }
                 }
-            }
-            // Dropped inline: the collapsed row is sharing its width with the
-            // tab pill and the Search circle, and the title is what has to
-            // survive that, not a second transport button.
-            if (!isInline) {
-                // Glyph centres 44dp apart, as Apple's are.
-                Spacer(Modifier.width(4.dp))
-                IconButton(
-                    onClick = {
-                        haptics.play(Haptic.SkipNext)
-                        nextMotion.onTap()
-                        onNext()
-                    },
-                    enabled = !controlsLocked,
-                    modifier = Modifier.size(glyphSlot),
-                ) {
-                    MiniPlayerNextGlyph(
-                        motion = nextMotion,
-                        tint = contentColor.copy(alpha = if (controlsLocked) 0.3f else 1f),
-                    )
+                if (!isInline && showLike && onToggleLike != null) {
+                    IconButton(
+                        onClick = {
+                            haptics.play(Haptic.Tap)
+                            onToggleLike()
+                        },
+                        modifier = Modifier.size(effectiveSlot),
+                    ) {
+                        Icon(
+                            imageVector = if (isLiked) {
+                                com.music.bitchord.ui.icons.SfIcons.HeartFill
+                            } else {
+                                com.music.bitchord.ui.icons.SfIcons.Heart
+                            },
+                            contentDescription = stringResource(if (isLiked) R.string.remove_from_liked else R.string.like),
+                            tint = if (isLiked) {
+                                dynamicTint ?: MaterialTheme.colorScheme.primary
+                            } else {
+                                contentColor.copy(alpha = 0.84f)
+                            },
+                            modifier = Modifier.size(19.dp),
+                        )
+                    }
+                }
+                if (!isInline && showNext) {
+                    IconButton(
+                        onClick = {
+                            haptics.play(Haptic.SkipNext)
+                            nextMotion.onTap()
+                            onNext()
+                        },
+                        enabled = !controlsLocked,
+                        modifier = Modifier.size(effectiveSlot),
+                    ) {
+                        MiniPlayerNextGlyph(
+                            motion = nextMotion,
+                            tint = contentColor.copy(alpha = if (controlsLocked) 0.3f else 1f),
+                        )
+                    }
                 }
             }
         }

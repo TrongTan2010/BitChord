@@ -1596,4 +1596,29 @@
     <string name="replay_year_summary_minutes">จำนวนนาทีที่ฟัง</string>
     <string name="replay_year_mute">ปิดเสียงสตอรี่</string>
     <string name="replay_year_unmute">เปิดเสียงสตอรี่</string>
+
+    <string name="soundcloud_sign_in">ลงชื่อเข้าใช้ SoundCloud</string>
+    <string name="soundcloud_connect_subtitle">ลงชื่อเข้าใช้เพื่อซิงค์เพลงที่ถูกใจและเพลย์ลิสต์ หรือสตรีมโดยตรงโดยไม่ต้องเข้าสู่ระบบ</string>
+    <string name="soundcloud_disconnect">ยกเลิกการเชื่อมต่อ</string>
+    <string name="soundcloud_use_oauth_token">ใช้โทเค็น OAuth</string>
+    <string name="soundcloud_oauth_hint">วางค่า oauth_token จาก soundcloud.com</string>
+    <string name="spotify_search_sign_in">เชื่อมต่อบัญชี Spotify (sp_dc) ในการตั้งค่าเพื่อค้นหาและโหลดคลังเพลง Spotify ของคุณ</string>
+    <string name="ai_lyrics_settings_title">แปลเนื้อเพลงด้วย AI</string>
+    <string name="ai_lyrics_settings_subtitle">ตั้งค่า Gemini AI Studio หรือโมเดลที่รองรับ OpenAI สำหรับแปลเนื้อเพลง</string>
+    <string name="ai_lyrics_provider">ผู้ให้บริการ AI</string>
+    <string name="ai_lyrics_api_key">API Key</string>
+    <string name="ai_lyrics_base_url">URL ปลายทาง</string>
+    <string name="ai_lyrics_model">โมเดล</string>
+    <string name="ai_lyrics_test_key">ทดสอบคีย์</string>
+    <string name="ai_lyrics_fetch_models">ดึงรายชื่อโมเดล</string>
+    <string name="ai_lyrics_search_models">ค้นหาโมเดล</string>
+    <string name="liquid_glass_dynamic_tint">สีกระจกไดนามิกตามปกเพลง</string>
+    <string name="liquid_glass_dynamic_tint_subtitle">ปรับโทนสีพื้นผิว Liquid Glass อย่างนุ่มนวลตามปกอัลบั้มที่กำลังเล่น</string>
+    <string name="liquid_glass_accent">สีเน้นของกระจก</string>
+    <string name="liquid_glass_corner_radius">ความโค้งมุมกระจก</string>
+    <string name="liquid_glass_blur_intensity">ความเข้มการเบลอกระจก</string>
+    <string name="mini_player_buttons">ปุ่มบนมินิเพลเยอร์</string>
+    <string name="mini_player_show_previous">แสดงปุ่มย้อนกลับ</string>
+    <string name="mini_player_show_like">แสดงปุ่มถูกใจ</string>
+    <string name="mini_player_show_next">แสดงปุ่มถัดไป</string>
 </resources>

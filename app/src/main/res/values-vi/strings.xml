@@ -1530,4 +1530,29 @@
     <string name="replay_year_summary_minutes">Số phút đã nghe</string>
     <string name="replay_year_mute">Tắt tiếng câu chuyện</string>
     <string name="replay_year_unmute">Bật tiếng câu chuyện</string>
+
+    <string name="soundcloud_sign_in">Đăng nhập SoundCloud</string>
+    <string name="soundcloud_connect_subtitle">Đăng nhập để đồng bộ bài hát đã thích và playlist, hoặc phát trực tiếp không cần tài khoản.</string>
+    <string name="soundcloud_disconnect">Ngắt kết nối</string>
+    <string name="soundcloud_use_oauth_token">Dùng OAuth token</string>
+    <string name="soundcloud_oauth_hint">Dán giá trị oauth_token từ soundcloud.com</string>
+    <string name="spotify_search_sign_in">Kết nối tài khoản Spotify (sp_dc) trong Cài đặt để tìm kiếm và tải thư viện Spotify.</string>
+    <string name="ai_lyrics_settings_title">Dịch lời bài hát bằng AI</string>
+    <string name="ai_lyrics_settings_subtitle">Cấu hình Gemini AI Studio hoặc endpoint tương thích OpenAI để dịch lời bài hát</string>
+    <string name="ai_lyrics_provider">Nhà cung cấp AI</string>
+    <string name="ai_lyrics_api_key">API Key</string>
+    <string name="ai_lyrics_base_url">Địa chỉ Endpoint URL</string>
+    <string name="ai_lyrics_model">Mô hình (Model)</string>
+    <string name="ai_lyrics_test_key">Kiểm tra Key</string>
+    <string name="ai_lyrics_fetch_models">Tải danh sách model</string>
+    <string name="ai_lyrics_search_models">Tìm kiếm model</string>
+    <string name="liquid_glass_dynamic_tint">Đổi màu kính động theo ảnh bìa</string>
+    <string name="liquid_glass_dynamic_tint_subtitle">Nhuộm màu kính Liquid Glass mượt mà theo ảnh bìa bài hát đang phát</string>
+    <string name="liquid_glass_accent">Màu nhấn kính (Accent)</string>
+    <string name="liquid_glass_corner_radius">Độ bo góc kính</string>
+    <string name="liquid_glass_blur_intensity">Độ mờ nền kính</string>
+    <string name="mini_player_buttons">Nút trên Mini-Player</string>
+    <string name="mini_player_show_previous">Hiện nút Bài trước</string>
+    <string name="mini_player_show_like">Hiện nút Yêu thích</string>
+    <string name="mini_player_show_next">Hiện nút Bài tiếp theo</string>
 </resources>

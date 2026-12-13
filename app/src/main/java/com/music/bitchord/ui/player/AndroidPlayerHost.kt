@@ -134,6 +134,18 @@ class AndroidPlayerHost(context: Context) : PlayerHost {
             .takeIf { it.source != com.music.bitchord.ui.replay.year.BestPartStart.Source.FALLBACK }
             ?.startMs
 
+    override suspend fun bestPartWindow(
+        song: Song,
+        durationMs: Long,
+        lyrics: List<LyricLine>?,
+    ): BestPartWindow? =
+        com.music.bitchord.ui.replay.year.BestParts.windowFor(
+            context = app,
+            song = song,
+            knownDurationMs = durationMs,
+            knownLyrics = lyrics,
+        )?.let { (startMs, endMs) -> BestPartWindow(startMs, endMs) }
+
     @Composable
     override fun CanvasVideo(spec: CanvasVideoSpec, modifier: Modifier) = AndroidCanvasVideo(spec, modifier)
 

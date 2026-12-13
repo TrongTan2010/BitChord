@@ -1166,8 +1166,8 @@ fun NowPlayingScreen(
     val meshRefreshMs = MESH_REFRESH_MS.takeIf { tintsOffClip }
 
     val scrub = rememberPlayerScrub(song.videoId, position, durationMs)
-    // Read by the scrubber itself — see [PlayerScrubber.shown].
-    val shown: () -> Float = { scrub.shown(position.positionMs, durationMs) }
+    // Read by the scrubber itself, throttled to ~15Hz for 90/120Hz fluidity.
+    val shown = rememberThrottledSeekFraction(scrub, position, durationMs)
     // Back restarts the track rather than stepping back once it is a few
     // seconds in. Derived, so this scope hears about the playhead once, when
     // it crosses that point, rather than on every tick.
@@ -2292,6 +2292,8 @@ fun NowPlayingScreen(
                                 ?.let { it.start..it.end },
                             onScrub = onScrub,
                             onScrubFinished = onScrubFinished,
+                            bestPartSong = song,
+                            bestPartLyrics = lyricsTranslation.displayedLyrics,
                         ) {
                             PlaybackQualityLabel(
                                 song = song,
@@ -2519,7 +2521,17 @@ fun NowPlayingScreen(
                                     // Faded with the player rather than flown with
                                     // the sleeve: the cover in the bar has none.
                                     .graphicsLayer { alpha = if (panelOpen) 0f else dockFade() },
-                                bestPart = { BestPartPill(song, position, playerHaze, onSeek, overlayOpen = { overlayOpen.value }) },
+                                bestPart = {
+                                    BestPartPill(
+                                        song = song,
+                                        position = position,
+                                        hazeState = playerHaze,
+                                        onSeek = onSeek,
+                                        durationMs = durationMs,
+                                        lyrics = lyricsTranslation.displayedLyrics,
+                                        overlayOpen = { overlayOpen.value },
+                                    )
+                                },
                             )
                         }
                     },
@@ -2571,6 +2583,8 @@ fun NowPlayingScreen(
                                         ?.let { it.start..it.end },
                                     onScrub = onScrub,
                                     onScrubFinished = onScrubFinished,
+                                    bestPartSong = song,
+                                    bestPartLyrics = lyricsTranslation.displayedLyrics,
                                 ) {
                                     PlaybackQualityLabel(
                                         song = song,
@@ -4055,7 +4069,17 @@ fun NowPlayingScreen(
                                             }
                                         },
                                     // Under the stats, or in their place with them off.
-                                    bestPart = { BestPartPill(song, position, playerHaze, onSeek, overlayOpen = { overlayOpen.value }) },
+                                    bestPart = {
+                                        BestPartPill(
+                                            song = song,
+                                            position = position,
+                                            hazeState = playerHaze,
+                                            onSeek = onSeek,
+                                            durationMs = durationMs,
+                                            lyrics = lyricsTranslation.displayedLyrics,
+                                            overlayOpen = { overlayOpen.value },
+                                        )
+                                    },
                                 )
                             }
                         }
@@ -4626,6 +4650,8 @@ fun NowPlayingScreen(
                             ?.let { it.start..it.end },
                         onScrub = onScrub,
                         onScrubFinished = onScrubFinished,
+                        bestPartSong = song,
+                        bestPartLyrics = lyricsTranslation.displayedLyrics,
                     ) {
                         PlaybackQualityLabel(
                             song = song,

@@ -1576,4 +1576,29 @@
     <string name="replay_year_summary_minutes">Dinlenen dakika</string>
     <string name="replay_year_mute">Hikâyenin sesini kapat</string>
     <string name="replay_year_unmute">Hikâyenin sesini aç</string>
+
+    <string name="soundcloud_sign_in">SoundCloud ile giriş yap</string>
+    <string name="soundcloud_connect_subtitle">Beğenileri ve çalma listelerini eşitlemek için giriş yapın veya giriş yapmadan doğrudan dinleyin.</string>
+    <string name="soundcloud_disconnect">Bağlantıyı kes</string>
+    <string name="soundcloud_use_oauth_token">OAuth belirteci kullan</string>
+    <string name="soundcloud_oauth_hint">soundcloud.com adresinden oauth_token değerini yapıştırın</string>
+    <string name="spotify_search_sign_in">Spotify araması ve kitaplık yüklemek için Ayarlar’dan Spotify hesabınızı (sp_dc) bağlayın.</string>
+    <string name="ai_lyrics_settings_title">Yapay Zeka Şarkı Sözü Çevirisi</string>
+    <string name="ai_lyrics_settings_subtitle">Şarkı sözü çevirisi için Gemini AI Studio veya OpenAI uyumlu modelleri yapılandırın</string>
+    <string name="ai_lyrics_provider">Yapay Zeka Sağlayıcısı</string>
+    <string name="ai_lyrics_api_key">API Anahtarı</string>
+    <string name="ai_lyrics_base_url">Uç Nokta URL’si</string>
+    <string name="ai_lyrics_model">Model</string>
+    <string name="ai_lyrics_test_key">Anahtarı Test Et</string>
+    <string name="ai_lyrics_fetch_models">Modelleri Getir</string>
+    <string name="ai_lyrics_search_models">Model ara</string>
+    <string name="liquid_glass_dynamic_tint">Dinamik kapak cam rengi</string>
+    <string name="liquid_glass_dynamic_tint_subtitle">Liquid Glass yüzeylerini çalınan albüm kapağına göre yumuşak biçimde renklendir</string>
+    <string name="liquid_glass_accent">Cam vurgu rengi</string>
+    <string name="liquid_glass_corner_radius">Cam köşe yarıçapı</string>
+    <string name="liquid_glass_blur_intensity">Cam bulanıklık yoğunluğu</string>
+    <string name="mini_player_buttons">Mini oynatıcı düğmeleri</string>
+    <string name="mini_player_show_previous">Önceki düğmesini göster</string>
+    <string name="mini_player_show_like">Beğen düğmesini göster</string>
+    <string name="mini_player_show_next">Sonraki düğmesini göster</string>
 </resources>

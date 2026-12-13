@@ -55,6 +55,9 @@ sealed interface AppRoute {
 
     /** The Equalizer's list of preset curves. */
     data object EqualizerPresets : AppRoute
+
+    /** AI Lyrics Translation provider, API key & online model selector. */
+    data object AiLyrics : AppRoute
 }
 
 /**

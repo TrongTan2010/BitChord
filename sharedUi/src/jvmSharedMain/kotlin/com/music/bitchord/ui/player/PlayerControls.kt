@@ -213,6 +213,29 @@ internal val SCRUBBER_LABEL_LIFT = 9.dp
  * [centerLabel] — the quality badge — between them.
  */
 @Composable
+internal fun rememberBestPartWindow(
+    song: Song,
+    durationMs: Long,
+    lyrics: List<com.music.bitchord.data.lyrics.LyricLine>? = null,
+): ClosedFloatingPointRange<Float>? {
+    val enabled by PlayerSettings.showBestPart.collectAsStateWithLifecycle()
+    val lyricsCount = lyrics?.size ?: 0
+    val window by produceState<BestPartWindow?>(null, song.videoId, durationMs, lyricsCount, enabled) {
+        value = if (enabled) {
+            runCatching { PlayerPlatform.host.bestPartWindow(song, durationMs, lyrics) }.getOrNull()
+        } else {
+            null
+        }
+    }
+    if (!enabled) return null
+    val w = window ?: return null
+    val denom = durationMs.takeIf { it > 0L }?.toFloat() ?: return null
+    val start = (w.startMs / denom).coerceIn(0f, 1f)
+    val end = (w.endMs / denom).coerceIn(start, 1f)
+    return if (end > start) start..end else null
+}
+
+@Composable
 internal fun PlayerScrubber(
     /**
      * Where the handle is, read in here so the playhead's tick recomposes the
@@ -227,18 +250,18 @@ internal fun PlayerScrubber(
     transitionWindow: ClosedFloatingPointRange<Float>?,
     onScrub: (Float) -> Unit,
     onScrubFinished: () -> Unit,
+    bestPartSong: Song? = null,
+    bestPartLyrics: List<com.music.bitchord.data.lyrics.LyricLine>? = null,
+    bestPartWindow: ClosedFloatingPointRange<Float>? = null,
     centerLabel: @Composable BoxScope.() -> Unit = {},
 ) {
     val shown = shown()
+    val resolvedBestPart = bestPartWindow
+        ?: if (bestPartSong != null) rememberBestPartWindow(bestPartSong, durationMs, bestPartLyrics) else null
     val showTotalDuration by PlayerSettings.showTotalDuration.collectAsStateWithLifecycle()
     val totalDuration = durationMs.takeIf { it > 0L }
-    // Held as a State and read only inside the bar's draw: the blend republishes
-    // every fade tick, and collecting it by value here would recompose the
-    // scrubber and its labels thirty times a second for a change only the
-    // canvas needs.
     val mixBlend = PlayerSettings.smartMixBlend.collectAsStateWithLifecycle()
     val reduceAnimation by PlayerSettings.reduceAnimation.collectAsStateWithLifecycle()
-    // One clock for the bar and the "Mixing" label, so they breathe on the same beat.
     val mixPulse = rememberMixPulse({ mixBlend.value }, enabled = !reduceAnimation)
     Column(Modifier.fillMaxWidth()) {
         val ink = sliderInk()
@@ -250,6 +273,7 @@ internal fun PlayerScrubber(
             mixing = mixing,
             mixPulse = mixPulse,
             transitionWindow = transitionWindow,
+            bestPartWindow = resolvedBestPart,
             vibrant = ink != null,
             activeColor = ink?.active ?: Color.White.copy(alpha = 0.92f),
             inactiveColor = ink?.inactive ?: Color.White.copy(alpha = 0.26f),
@@ -516,6 +540,8 @@ internal fun BestPartPill(
     hazeState: HazeState?,
     onSeek: (Long) -> Unit,
     modifier: Modifier = Modifier,
+    durationMs: Long = 0L,
+    lyrics: List<com.music.bitchord.data.lyrics.LyricLine>? = null,
     /**
      * Whether a drawer or the ⋯ menu is up over the player. Those blur the
      * player live themselves, so the pill goes flat under them rather than
@@ -525,8 +551,12 @@ internal fun BestPartPill(
 ) {
     val enabled by PlayerSettings.showBestPart.collectAsStateWithLifecycle()
     if (!enabled) return
-    val start by produceState<Long?>(null, song.videoId) {
-        value = runCatching { PlayerPlatform.host.bestPartMs(song) }.getOrNull()
+    val lyricsCount = lyrics?.size ?: 0
+    val start by produceState<Long?>(null, song.videoId, durationMs, lyricsCount) {
+        value = runCatching {
+            PlayerPlatform.host.bestPartWindow(song, durationMs, lyrics)?.startMs
+                ?: PlayerPlatform.host.bestPartMs(song)
+        }.getOrNull()
     }
     // Remembered per track: having been heard is what puts the button away.
     var heard by remember(song.videoId) { mutableStateOf(false) }

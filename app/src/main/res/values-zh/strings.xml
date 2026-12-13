@@ -1590,4 +1590,29 @@
     <string name="replay_year_summary_minutes">收听分钟数</string>
     <string name="replay_year_mute">将故事静音</string>
     <string name="replay_year_unmute">取消故事静音</string>
+
+    <string name="soundcloud_sign_in">登录 SoundCloud</string>
+    <string name="soundcloud_connect_subtitle">登录以同步喜欢和播放列表，或无需登录直接在线播放。</string>
+    <string name="soundcloud_disconnect">断开连接</string>
+    <string name="soundcloud_use_oauth_token">使用 OAuth 令牌</string>
+    <string name="soundcloud_oauth_hint">粘贴来自 soundcloud.com 的 oauth_token 值</string>
+    <string name="spotify_search_sign_in">请在设置中连接您的 Spotify 账号 (sp_dc) 以搜索并加载 Spotify 曲库。</string>
+    <string name="ai_lyrics_settings_title">AI 歌词翻译</string>
+    <string name="ai_lyrics_settings_subtitle">配置 Gemini AI Studio 或兼容 OpenAI 的模型以翻译歌词</string>
+    <string name="ai_lyrics_provider">AI 提供商</string>
+    <string name="ai_lyrics_api_key">API 密钥</string>
+    <string name="ai_lyrics_base_url">接口地址 (URL)</string>
+    <string name="ai_lyrics_model">模型</string>
+    <string name="ai_lyrics_test_key">测试密钥</string>
+    <string name="ai_lyrics_fetch_models">获取模型</string>
+    <string name="ai_lyrics_search_models">搜索模型</string>
+    <string name="liquid_glass_dynamic_tint">封面动态液态玻璃色调</string>
+    <string name="liquid_glass_dynamic_tint_subtitle">随当前播放专辑封面平滑渲染 Liquid Glass 玻璃色调</string>
+    <string name="liquid_glass_accent">玻璃强调色调</string>
+    <string name="liquid_glass_corner_radius">玻璃圆角半径</string>
+    <string name="liquid_glass_blur_intensity">玻璃模糊强度</string>
+    <string name="mini_player_buttons">迷你播放器按钮</string>
+    <string name="mini_player_show_previous">显示上一首按钮</string>
+    <string name="mini_player_show_like">显示喜欢按钮</string>
+    <string name="mini_player_show_next">显示下一首按钮</string>
 </resources>

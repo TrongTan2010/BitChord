@@ -14,6 +14,7 @@ import android.widget.Toast
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -203,6 +204,7 @@ fun SettingsScreen(
     onDriveBackup: () -> Unit,
     onLyricsSources: () -> Unit,
     onTranslationLanguage: () -> Unit,
+    onAiLyrics: () -> Unit = {},
     onSources: () -> Unit,
     onListenTogether: () -> Unit,
     onWearOs: () -> Unit,
@@ -1209,6 +1211,11 @@ fun SettingsScreen(
             // on their own. Progressive Blur has its own switch because it costs
             // frames of its own. Reduce dynamic blur turns it off.
             if (liquidGlass && liquidGlassSupported) {
+                val dynamicGlassTint by AppSettings.liquidGlassDynamicTint.collectAsStateWithLifecycle()
+                val glassAccentColor by AppSettings.liquidGlassAccentColor.collectAsStateWithLifecycle()
+                val glassCornerRadiusDp by AppSettings.liquidGlassCornerRadiusDp.collectAsStateWithLifecycle()
+                val glassBlurIntensity by AppSettings.liquidGlassBlurIntensity.collectAsStateWithLifecycle()
+
                 val glassPerformanceTitle = stringResource(R.string.glass_performance)
                 row(glassPerformanceTitle, "glass", "performance", "refraction", "frosted", "lag", divided = false) {
                     SettingsSubRow(
@@ -1225,6 +1232,151 @@ fun SettingsScreen(
                         onCheckedChange = AppSettings::setProgressiveBlur,
                     )
                 }
+                val dynamicTintTitle = stringResource(R.string.liquid_glass_dynamic_tint)
+                row(dynamicTintTitle, "glass", "dynamic", "tint", "artwork", "color", "ios", divided = false) {
+                    SettingsSubRow(
+                        title = dynamicTintTitle,
+                        subtitle = stringResource(R.string.liquid_glass_dynamic_tint_subtitle),
+                        checked = dynamicGlassTint,
+                        onCheckedChange = AppSettings::setLiquidGlassDynamicTint,
+                    )
+                }
+                val accentTitle = stringResource(R.string.liquid_glass_accent)
+                row(accentTitle, "glass", "accent", "color", "tint", divided = false) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = ROW_INSET, end = ROW_INSET, bottom = 10.dp),
+                    ) {
+                        Text(
+                            text = accentTitle,
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = MaterialTheme.colorScheme.onBackground,
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            com.music.bitchord.ui.components.GLASS_ACCENT_PRESETS.forEach { preset ->
+                                val selected = glassAccentColor == preset.argb
+                                val swatchColor = if (preset.argb == 0) {
+                                    MaterialTheme.colorScheme.surfaceVariant
+                                } else {
+                                    androidx.compose.ui.graphics.Color(preset.argb)
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .size(28.dp)
+                                        .clip(androidx.compose.foundation.shape.CircleShape)
+                                        .background(swatchColor)
+                                        .border(
+                                            width = if (selected) 2.dp else 1.dp,
+                                            color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
+                                            shape = androidx.compose.foundation.shape.CircleShape,
+                                        )
+                                        .clickable { AppSettings.setLiquidGlassAccentColor(preset.argb) },
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    if (preset.argb == 0) {
+                                        Text(
+                                            text = "A",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                val cornerTitle = stringResource(R.string.liquid_glass_corner_radius)
+                row(cornerTitle, "glass", "corner", "radius", "round", divided = false) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = ROW_INSET, end = ROW_INSET, bottom = 6.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = cornerTitle,
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = MaterialTheme.colorScheme.onBackground,
+                            )
+                            Text(
+                                text = "${glassCornerRadiusDp}dp",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        androidx.compose.material3.Slider(
+                            value = glassCornerRadiusDp.toFloat(),
+                            onValueChange = { AppSettings.setLiquidGlassCornerRadiusDp(it.toInt()) },
+                            valueRange = 16f..32f,
+                        )
+                    }
+                }
+                val blurIntensityTitle = stringResource(R.string.liquid_glass_blur_intensity)
+                row(blurIntensityTitle, "glass", "blur", "intensity", "opacity", divided = false) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = ROW_INSET, end = ROW_INSET, bottom = 6.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = blurIntensityTitle,
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = MaterialTheme.colorScheme.onBackground,
+                            )
+                            Text(
+                                text = "${(glassBlurIntensity * 100).toInt()}%",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        androidx.compose.material3.Slider(
+                            value = glassBlurIntensity,
+                            onValueChange = AppSettings::setLiquidGlassBlurIntensity,
+                            valueRange = 0.5f..1.5f,
+                        )
+                    }
+                }
+            }
+            val miniShowPrevious by AppSettings.miniPlayerShowPrevious.collectAsStateWithLifecycle()
+            val miniShowLike by AppSettings.miniPlayerShowLike.collectAsStateWithLifecycle()
+            val miniShowNext by AppSettings.miniPlayerShowNext.collectAsStateWithLifecycle()
+            val miniPrevTitle = stringResource(R.string.mini_player_show_previous)
+            row(miniPrevTitle, "mini", "player", "previous", "buttons") {
+                SettingsSubRow(
+                    title = miniPrevTitle,
+                    checked = miniShowPrevious,
+                    onCheckedChange = AppSettings::setMiniPlayerShowPrevious,
+                )
+            }
+            val miniLikeTitle = stringResource(R.string.mini_player_show_like)
+            row(miniLikeTitle, "mini", "player", "like", "heart", "buttons", divided = false) {
+                SettingsSubRow(
+                    title = miniLikeTitle,
+                    checked = miniShowLike,
+                    onCheckedChange = AppSettings::setMiniPlayerShowLike,
+                )
+            }
+            val miniNextTitle = stringResource(R.string.mini_player_show_next)
+            row(miniNextTitle, "mini", "player", "next", "skip", "buttons", divided = false) {
+                SettingsSubRow(
+                    title = miniNextTitle,
+                    checked = miniShowNext,
+                    onCheckedChange = AppSettings::setMiniPlayerShowNext,
+                )
             }
             // Left out where the player won't honour it: a window too wide for
             // the player to fill and too narrow to stand a page beside it keeps
@@ -1458,6 +1610,16 @@ fun SettingsScreen(
                         },
                         trailing = { Chevron() },
                         onClick = onTranslationLanguage,
+                    )
+                }
+                val aiLyricsTitle = stringResource(R.string.ai_lyrics_settings_title)
+                row(aiLyricsTitle, "gemini", "openai", "ai", "translate", "lyrics", divided = false) {
+                    SettingsRow(
+                        icon = SfIcons.AutoAwesome,
+                        title = aiLyricsTitle,
+                        subtitle = stringResource(R.string.ai_lyrics_settings_subtitle),
+                        trailing = { Chevron() },
+                        onClick = onAiLyrics,
                     )
                 }
             }
@@ -1971,7 +2133,15 @@ fun SettingsScreen(
                 withLink(LinkAnnotation.Url("https://bitchord.kushagrasingh.in/", linkStyles)) {
                     append("Website")
                 }
-                append("\n~YouTube Music & Listen Together Backend")
+                append("\nBased on BitChord by kushagrasinghx · Multi-source & Liquid Glass features ported from ")
+                withLink(LinkAnnotation.Url("https://github.com/TrongTan2010/Mochy-Music-1", linkStyles)) {
+                    append("Mochy Music v1.2.10 (#226)")
+                }
+                append(" (")
+                withLink(LinkAnnotation.Url("https://github.com/realidkroo/Mochy-Music", linkStyles)) {
+                    append("realidkroo")
+                }
+                append(")")
             },
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,

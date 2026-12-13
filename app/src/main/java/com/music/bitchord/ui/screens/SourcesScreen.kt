@@ -809,6 +809,8 @@ private fun SourceRow(
                 SourceKind.MODULE -> SfIcons.Extension
                 SourceKind.JIOSAAVN -> SfIcons.GraphicEq // or some other icon
                 SourceKind.YOUTUBE -> SfIcons.PlayCircle
+                SourceKind.SOUNDCLOUD -> SfIcons.Cloud
+                SourceKind.SPOTIFY -> SfIcons.MusicNote
             },
             contentDescription = null,
             tint = MaterialTheme.colorScheme.onBackground,

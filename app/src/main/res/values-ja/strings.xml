@@ -1591,4 +1591,29 @@
     <string name="replay_year_summary_minutes">再生時間（分）</string>
     <string name="replay_year_mute">ストーリーをミュート</string>
     <string name="replay_year_unmute">ストーリーのミュートを解除</string>
+
+    <string name="soundcloud_sign_in">SoundCloud にログイン</string>
+    <string name="soundcloud_connect_subtitle">ログインして「いいね」やプレイリストを同期するか、ログインなしで直接ストリーミングします。</string>
+    <string name="soundcloud_disconnect">接続解除</string>
+    <string name="soundcloud_use_oauth_token">OAuth トークンを使用</string>
+    <string name="soundcloud_oauth_hint">soundcloud.com から oauth_token の値を貼り付け</string>
+    <string name="spotify_search_sign_in">Spotify の検索やライブラリ読み込みには、設定で Spotify アカウント (sp_dc) を接続してください。</string>
+    <string name="ai_lyrics_settings_title">AI 歌詞翻訳</string>
+    <string name="ai_lyrics_settings_subtitle">Gemini AI Studio または OpenAI 互換モデルを設定して歌詞を翻訳します</string>
+    <string name="ai_lyrics_provider">AI プロバイダー</string>
+    <string name="ai_lyrics_api_key">API キー</string>
+    <string name="ai_lyrics_base_url">エンドポイント URL</string>
+    <string name="ai_lyrics_model">モデル</string>
+    <string name="ai_lyrics_test_key">キーをテスト</string>
+    <string name="ai_lyrics_fetch_models">モデルを取得</string>
+    <string name="ai_lyrics_search_models">モデルを検索</string>
+    <string name="liquid_glass_dynamic_tint">ジャケット連動ダイナミックガラス</string>
+    <string name="liquid_glass_dynamic_tint_subtitle">再生中のアルバムカバーに合わせて Liquid Glass の色合いを滑らかに変化させます</string>
+    <string name="liquid_glass_accent">ガラスアクセントカラー</string>
+    <string name="liquid_glass_corner_radius">ガラスの角丸半径</string>
+    <string name="liquid_glass_blur_intensity">ガラスのぼかし強度</string>
+    <string name="mini_player_buttons">ミニプレイヤーのボタン</string>
+    <string name="mini_player_show_previous">「前へ」ボタンを表示</string>
+    <string name="mini_player_show_like">「いいね」ボタンを表示</string>
+    <string name="mini_player_show_next">「次へ」ボタンを表示</string>
 </resources>

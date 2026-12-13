@@ -678,6 +678,9 @@ private fun BitChordApp(
     // year story is drawn from a calendar year rather than the page's period.
     var yearStoryOpen by rememberSaveable { mutableStateOf(false) }
     var showSpotifyCanvasAuth by remember { mutableStateOf(false) }
+    var showSoundCloudLogin by remember { mutableStateOf(false) }
+    var showSoundCloudTokenDialog by remember { mutableStateOf(false) }
+    var soundcloudTokenDraft by remember { mutableStateOf("") }
 
     // Hosted here rather than inside SourcesScreen so its frosted card has
     // something to blur: that screen is drawn inside the `hazeSource` subtree,
@@ -929,6 +932,7 @@ private fun BitChordApp(
     val moodGenreShelves by viewModel.moodGenreShelves.collectAsStateWithLifecycle()
     val libraryState by viewModel.library.collectAsStateWithLifecycle()
     val filter by viewModel.filter.collectAsStateWithLifecycle()
+    val homeCatalogSource by viewModel.homeCatalogSource.collectAsStateWithLifecycle()
     val searchSource by viewModel.searchSource.collectAsStateWithLifecycle()
     val libraryResults by viewModel.libraryResults.collectAsStateWithLifecycle()
     val addonResults by viewModel.addonResults.collectAsStateWithLifecycle()
@@ -3212,6 +3216,8 @@ private fun BitChordApp(
                                 onOpenLastfmLogin = { showLastfmLogin = true },
                                 onOpenDiscord = { navigator.push(AppRoute.Discord) },
                                 onOpenSpotify = { navigator.push(AppRoute.Spotify) },
+                                onOpenSpotifyToken = { showSpotifyCanvasAuth = true },
+                                onOpenSoundCloud = { showSoundCloudLogin = true },
                                 contentPadding = listPadding,
                             )
                         } else if (pageRoute == AppRoute.Sources) {
@@ -3277,6 +3283,10 @@ private fun BitChordApp(
                                 onConfirmBitPerfect = { confirmBitPerfect = it },
                                 contentPadding = listPadding,
                             )
+                        } else if (pageRoute == AppRoute.AiLyrics) {
+                            com.music.bitchord.ui.screens.AiLyricsSettingsScreen(
+                                contentPadding = listPadding,
+                            )
                         } else if (pageRoute == AppRoute.Settings || pageRoute is AppRoute.SettingsSection) {
                             // The main page and every category's page are the
                             // one screen, each showing its own share of the rows.
@@ -3301,6 +3311,7 @@ private fun BitChordApp(
                                 onDriveBackup = { navigator.push(AppRoute.DriveBackup) },
                                 onLyricsSources = { showLyricsSources = true },
                                 onTranslationLanguage = { showTranslationLanguage = true },
+                                onAiLyrics = { navigator.push(AppRoute.AiLyrics) },
                                 onSources = { navigator.push(AppRoute.Sources) },
                                 onListenTogether = { navigator.push(AppRoute.ListenTogether) },
                                 onWearOs = { navigator.push(AppRoute.WearOs) },
@@ -3616,6 +3627,12 @@ private fun BitChordApp(
                                         )
                                     }
                                 },
+                                sourceSwitcher = {
+                                    com.music.bitchord.ui.components.SourceSwitcherChips(
+                                        selected = homeCatalogSource,
+                                        onSelect = viewModel::setHomeCatalogSource,
+                                    )
+                                },
                             )
                             TAB_EXPLORE -> selectedMoodGenre?.let { category ->
                                 MoodGenrePlaylistsScreen(
@@ -3792,15 +3809,20 @@ private fun BitChordApp(
                                 // suggestions and filters, and a gap reads as a break.
                                 topPadding = topBarHeight() + 4.dp,
                                 showField = false,
-                                // The settings page's own two-state selector, so the
-                                // app has one look for "pick one of these".
+                                alwaysShowSourceSwitcher = true,
+                                showYouTubeFilters = searchSource == SearchSource.YOUTUBE,
                                 sourceSwitcher = {
-                                    SegmentedControl(
-                                        options = listOf(
-                                            stringResource(R.string.search_source_youtube),
-                                            stringResource(R.string.library),
-                                            stringResource(R.string.search_source_addons),
-                                        ),
+                                    val sourceLabels = SearchSource.entries.map { src ->
+                                        when (src) {
+                                            SearchSource.YOUTUBE -> stringResource(R.string.search_source_youtube)
+                                            SearchSource.SOUNDCLOUD -> stringResource(R.string.search_source_soundcloud)
+                                            SearchSource.SPOTIFY -> stringResource(R.string.search_source_spotify)
+                                            SearchSource.LIBRARY -> stringResource(R.string.library)
+                                            SearchSource.ADDONS -> stringResource(R.string.search_source_addons)
+                                        }
+                                    }
+                                    com.music.bitchord.ui.components.CompactSourceSwitcherChips(
+                                        options = sourceLabels,
                                         selectedIndex = searchSource.ordinal,
                                         onSelect = { index -> onSearchSourceChange(SearchSource.entries[index]) },
                                     )
@@ -3991,6 +4013,7 @@ private fun BitChordApp(
                 FrostedTopBar(
                     title = when (route) {
                         AppRoute.Spotify -> stringResource(R.string.spotify)
+                        AppRoute.AiLyrics -> stringResource(R.string.ai_lyrics_settings_title)
                         AppRoute.Downloads -> stringResource(R.string.downloads)
                         AppRoute.Discord -> "Discord"
                         AppRoute.History -> stringResource(R.string.history)
@@ -4385,68 +4408,32 @@ private fun BitChordApp(
                     }
                 }
 
+                val dynamicGlassTintState = com.music.bitchord.ui.components.rememberDynamicGlassTintState(player.song)
                 val miniArtwork = rememberMiniAutoMixArtwork(player.song, player.queue, player.queueIndex)
-                if (glassActive) Column(
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .widthIn(max = FLOATING_BAR_MAX_WIDTH)
-                        .fillMaxWidth()
-                        .onSizeChanged { floatingBarsHeight.intValue = it.height },
+                CompositionLocalProvider(
+                    com.music.bitchord.ui.components.LocalDynamicGlassTint provides dynamicGlassTintState,
                 ) {
-                    QueueActionNoticeHost(queueNotice)
-                    // Liquid glass replaces the two stacked bars with the single
-                    // component they are stacked to imitate: the now playing
-                    // controls dock into the tab bar rather than riding above it,
-                    // and the pair folds together on scroll. See [GlassNavBar].
-                    GlassNavBar(
-                        tabs = tabs,
-                        selectedIndex = selectedTab,
-                        onTabSelected = onTabSelected,
-                        scrollConnection = navBarScroll,
-                        song = player.song,
-                        isPlaying = player.isPlaying,
-                        isLoading = playPauseBusy,
-                        animationsActive = !showNowPlaying,
-                        onPlayPause = {
-                            togglePlayPause()
-                        },
-                        onNext = { controller?.seekToNextMediaItem() },
-                        onPrevious = { controller?.seekToPrevious() },
-                        onExpand = if (reducePlayerMotion) {
-                            { showNowPlaying = true }
-                        } else {
-                            playerSheetMotion::open
-                        },
-                        controlsLocked = controlsLocked,
-                        onBlockedControl = showHostOnlyNotice,
-                        dock = activeDock,
-                        pull = playerSheetMotion.takeIf { !reducePlayerMotion },
-                        modifier = Modifier.fillMaxWidth(),
-                        onActiveTabTap = onActiveTabTap,
-                        autoMixArtwork = miniArtwork,
-                    )
-                } else Column(
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        // Capped and centred rather than run to the page's edges
-                        // — see [FLOATING_BAR_MAX_WIDTH]. It sits on the Column
-                        // rather than on each bar so the two are held to the same
-                        // width and keep the shared left and right edge they have
-                        // on a phone. Before fillMaxWidth, so the fill has
-                        // already been bounded by the time it is applied.
-                        .widthIn(max = FLOATING_BAR_MAX_WIDTH)
-                        .fillMaxWidth()
-                        .onSizeChanged { floatingBarsHeight.intValue = it.height },
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    QueueActionNoticeHost(queueNotice)
-                    player.song?.let { song ->
-                        MiniPlayer(
-                            song = song,
+                    if (glassActive) Column(
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .widthIn(max = FLOATING_BAR_MAX_WIDTH)
+                            .fillMaxWidth()
+                            .onSizeChanged { floatingBarsHeight.intValue = it.height },
+                    ) {
+                        QueueActionNoticeHost(queueNotice)
+                        // Liquid glass replaces the two stacked bars with the single
+                        // component they are stacked to imitate: the now playing
+                        // controls dock into the tab bar rather than riding above it,
+                        // and the pair folds together on scroll. See [GlassNavBar].
+                        GlassNavBar(
+                            tabs = tabs,
+                            selectedIndex = selectedTab,
+                            onTabSelected = onTabSelected,
+                            scrollConnection = navBarScroll,
+                            song = player.song,
                             isPlaying = player.isPlaying,
                             isLoading = playPauseBusy,
                             animationsActive = !showNowPlaying,
-                            hazeState = hazeState,
                             onPlayPause = {
                                 togglePlayPause()
                             },
@@ -4457,22 +4444,67 @@ private fun BitChordApp(
                             } else {
                                 playerSheetMotion::open
                             },
+                            isLiked = player.song?.let { likeStatusOf(it) == LikeStatus.LIKE } == true,
+                            onToggleLike = { player.song?.let(toggleLikeOf) },
                             controlsLocked = controlsLocked,
                             onBlockedControl = showHostOnlyNotice,
                             dock = activeDock,
                             pull = playerSheetMotion.takeIf { !reducePlayerMotion },
                             modifier = Modifier.fillMaxWidth(),
+                            onActiveTabTap = onActiveTabTap,
                             autoMixArtwork = miniArtwork,
                         )
-                        Spacer(Modifier.height(8.dp))
+                    } else Column(
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            // Capped and centred rather than run to the page's edges
+                            // — see [FLOATING_BAR_MAX_WIDTH]. It sits on the Column
+                            // rather than on each bar so the two are held to the same
+                            // width and keep the shared left and right edge they have
+                            // on a phone. Before fillMaxWidth, so the fill has
+                            // already been bounded by the time it is applied.
+                            .widthIn(max = FLOATING_BAR_MAX_WIDTH)
+                            .fillMaxWidth()
+                            .onSizeChanged { floatingBarsHeight.intValue = it.height },
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        QueueActionNoticeHost(queueNotice)
+                        player.song?.let { song ->
+                            MiniPlayer(
+                                song = song,
+                                isPlaying = player.isPlaying,
+                                isLoading = playPauseBusy,
+                                animationsActive = !showNowPlaying,
+                                hazeState = hazeState,
+                                onPlayPause = {
+                                    togglePlayPause()
+                                },
+                                onNext = { controller?.seekToNextMediaItem() },
+                                onPrevious = { controller?.seekToPrevious() },
+                                onExpand = if (reducePlayerMotion) {
+                                    { showNowPlaying = true }
+                                } else {
+                                    playerSheetMotion::open
+                                },
+                                isLiked = likeStatusOf(song) == LikeStatus.LIKE,
+                                onToggleLike = { toggleLikeOf(song) },
+                                controlsLocked = controlsLocked,
+                                onBlockedControl = showHostOnlyNotice,
+                                dock = activeDock,
+                                pull = playerSheetMotion.takeIf { !reducePlayerMotion },
+                                modifier = Modifier.fillMaxWidth(),
+                                autoMixArtwork = miniArtwork,
+                            )
+                            Spacer(Modifier.height(8.dp))
+                        }
+                        FloatingBottomBar(
+                            tabs = tabs,
+                            selectedIndex = selectedTab,
+                            hazeState = hazeState,
+                            onTabSelected = onTabSelected,
+                            onActiveTabTap = onActiveTabTap,
+                        )
                     }
-                    FloatingBottomBar(
-                        tabs = tabs,
-                        selectedIndex = selectedTab,
-                        hazeState = hazeState,
-                        onTabSelected = onTabSelected,
-                        onActiveTabTap = onActiveTabTap,
-                    )
                 }
             }
 
@@ -6158,6 +6190,109 @@ private fun BitChordApp(
             BackHandler { showSpotifyCanvasAuth = false }
             SpotifyCanvasAuthScreen(
                 onNavigateUp = { showSpotifyCanvasAuth = false }
+            )
+        }
+
+        if (showSoundCloudLogin) {
+            BackHandler { showSoundCloudLogin = false }
+            Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+                Column(Modifier.fillMaxSize()) {
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .statusBarsPadding()
+                            .padding(horizontal = 8.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        IconButton(onClick = { showSoundCloudLogin = false }) {
+                            Icon(
+                                Icons.Rounded.Close,
+                                contentDescription = stringResource(R.string.close),
+                                tint = MaterialTheme.colorScheme.onBackground,
+                            )
+                        }
+                        Text(
+                            text = stringResource(R.string.soundcloud_sign_in),
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onBackground,
+                            modifier = Modifier.weight(1f),
+                        )
+                        androidx.compose.material3.TextButton(
+                            onClick = {
+                                soundcloudTokenDraft = AppSettings.soundcloudOauthToken.value
+                                showSoundCloudTokenDialog = true
+                            },
+                        ) {
+                            Text(stringResource(R.string.soundcloud_use_oauth_token))
+                        }
+                    }
+                    com.music.bitchord.auth.SoundCloudLoginScreen(
+                        modifier = Modifier.navigationBarsPadding(),
+                        onConnected = { token ->
+                            showSoundCloudLogin = false
+                            scope.launch {
+                                val user = runCatching {
+                                    com.music.bitchord.data.soundcloud.SoundCloudApi.fetchCurrentUser(token)
+                                }.getOrNull()
+                                AppSettings.setSoundcloudAccount(
+                                    oauthToken = token,
+                                    username = user?.username ?: "SoundCloud",
+                                    avatarUrl = user?.avatarUrl,
+                                )
+                                if (homeCatalogSource == com.music.bitchord.data.model.CatalogSource.SOUNDCLOUD) {
+                                    viewModel.loadHome()
+                                }
+                            }
+                        },
+                    )
+                }
+            }
+        }
+
+        if (showSoundCloudTokenDialog) {
+            androidx.compose.material3.AlertDialog(
+                onDismissRequest = { showSoundCloudTokenDialog = false },
+                title = { Text(stringResource(R.string.soundcloud_use_oauth_token)) },
+                text = {
+                    androidx.compose.material3.OutlinedTextField(
+                        value = soundcloudTokenDraft,
+                        onValueChange = { soundcloudTokenDraft = it },
+                        singleLine = true,
+                        label = { Text(stringResource(R.string.soundcloud_oauth_hint)) },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                },
+                confirmButton = {
+                    androidx.compose.material3.TextButton(
+                        onClick = {
+                            val token = soundcloudTokenDraft.trim()
+                            showSoundCloudTokenDialog = false
+                            if (token.isNotEmpty()) {
+                                showSoundCloudLogin = false
+                                scope.launch {
+                                    val user = runCatching {
+                                        com.music.bitchord.data.soundcloud.SoundCloudApi.fetchCurrentUser(token)
+                                    }.getOrNull()
+                                    AppSettings.setSoundcloudAccount(
+                                        oauthToken = token,
+                                        username = user?.username ?: "SoundCloud",
+                                        avatarUrl = user?.avatarUrl,
+                                    )
+                                    if (homeCatalogSource == com.music.bitchord.data.model.CatalogSource.SOUNDCLOUD) {
+                                        viewModel.loadHome()
+                                    }
+                                }
+                            }
+                        },
+                    ) {
+                        Text(stringResource(android.R.string.ok))
+                    }
+                },
+                dismissButton = {
+                    androidx.compose.material3.TextButton(onClick = { showSoundCloudTokenDialog = false }) {
+                        Text(stringResource(android.R.string.cancel))
+                    }
+                },
             )
         }
 

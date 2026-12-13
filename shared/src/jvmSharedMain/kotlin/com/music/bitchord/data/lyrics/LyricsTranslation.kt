@@ -105,6 +105,17 @@ object LyricsTranslation {
      */
     @Volatile
     var cacheDir: File? = null
+
+    /** Optional AI translation configuration injected by :app; defaults to built-in Google Translate. */
+    @Volatile
+    var aiConfigProvider: (() -> AiLyricsConfig)? = null
+
+    private fun AiLyricsConfig.cacheSuffix(): String =
+        if (provider == AiLyricsProvider.GOOGLE_DEFAULT || apiKey.isBlank() || model.isBlank()) {
+            ""
+        } else {
+            "_ai_${provider.id}_${model.trim()}"
+        }
     private val client by lazy {
         Http.client.newBuilder()
             .callTimeout(12, TimeUnit.SECONDS)
@@ -153,7 +164,8 @@ object LyricsTranslation {
 
         val slots = flatten(lines)
         if (slots.isEmpty()) return Result.Unavailable
-        val cacheKey = cacheKey(trackId, target, slots)
+        val aiConfig = aiConfigProvider?.invoke()
+        val cacheKey = cacheKey(trackId, target, slots) + (aiConfig?.cacheSuffix().orEmpty())
         val cached = memory.get(cacheKey) ?: readCache(cacheKey)?.also {
             memory.put(cacheKey, it)
         }
@@ -165,6 +177,32 @@ object LyricsTranslation {
                     lines = rebuild(lines, slots, cached.texts),
                     sourceLanguage = cached.sourceLanguage,
                     fromCache = true,
+                )
+            }
+        }
+
+        if (aiConfig != null &&
+            aiConfig.provider != AiLyricsProvider.GOOGLE_DEFAULT &&
+            aiConfig.apiKey.isNotBlank() &&
+            aiConfig.model.isNotBlank()
+        ) {
+            val aiTranslated = AiLyricsTranslator.translateLines(
+                lines = slots.map { it.text },
+                targetLanguage = target,
+                config = aiConfig,
+            )
+            if (aiTranslated != null && aiTranslated.size == slots.size) {
+                val entry = CachedTranslation(
+                    sourceLanguage = aiConfig.provider.id,
+                    targetLanguage = target,
+                    texts = aiTranslated,
+                )
+                memory.put(cacheKey, entry)
+                writeCache(cacheKey, entry)
+                return Result.Translated(
+                    lines = rebuild(lines, slots, aiTranslated),
+                    sourceLanguage = aiConfig.provider.id,
+                    fromCache = false,
                 )
             }
         }

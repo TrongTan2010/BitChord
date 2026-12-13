@@ -1590,4 +1590,29 @@
     <string name="replay_year_summary_minutes">Menit didengarkan</string>
     <string name="replay_year_mute">Bisukan cerita</string>
     <string name="replay_year_unmute">Bunyikan cerita</string>
+
+    <string name="soundcloud_sign_in">Masuk dengan SoundCloud</string>
+    <string name="soundcloud_connect_subtitle">Masuk untuk menyinkronkan lagu disukai dan playlist, atau putar langsung tanpa masuk.</string>
+    <string name="soundcloud_disconnect">Putuskan</string>
+    <string name="soundcloud_use_oauth_token">Gunakan token OAuth</string>
+    <string name="soundcloud_oauth_hint">Tempel nilai oauth_token dari soundcloud.com</string>
+    <string name="spotify_search_sign_in">Hubungkan akun Spotify (sp_dc) di Pengaturan untuk mencari dan memuat pustaka Spotify Anda.</string>
+    <string name="ai_lyrics_settings_title">Terjemahan Lirik AI</string>
+    <string name="ai_lyrics_settings_subtitle">Atur Gemini AI Studio atau model yang kompatibel dengan OpenAI untuk menerjemahkan lirik</string>
+    <string name="ai_lyrics_provider">Penyedia AI</string>
+    <string name="ai_lyrics_api_key">Kunci API</string>
+    <string name="ai_lyrics_base_url">URL Endpoint</string>
+    <string name="ai_lyrics_model">Model</string>
+    <string name="ai_lyrics_test_key">Uji Kunci</string>
+    <string name="ai_lyrics_fetch_models">Ambil Model</string>
+    <string name="ai_lyrics_search_models">Cari model</string>
+    <string name="liquid_glass_dynamic_tint">Warna kaca dinamis sampul</string>
+    <string name="liquid_glass_dynamic_tint_subtitle">Warnai permukaan Liquid Glass secara halus mengikuti sampul lagu yang diputar</string>
+    <string name="liquid_glass_accent">Warna aksen kaca</string>
+    <string name="liquid_glass_corner_radius">Radius sudut kaca</string>
+    <string name="liquid_glass_blur_intensity">Intensitas blur kaca</string>
+    <string name="mini_player_buttons">Tombol pemutar mini</string>
+    <string name="mini_player_show_previous">Tampilkan tombol Sebelumnya</string>
+    <string name="mini_player_show_like">Tampilkan tombol Suka</string>
+    <string name="mini_player_show_next">Tampilkan tombol Berikutnya</string>
 </resources>

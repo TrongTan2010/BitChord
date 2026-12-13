@@ -66,6 +66,17 @@ interface PlayerHost {
      */
     suspend fun bestPartMs(song: Song): Long? = null
 
+    /**
+     * Exact Best-Part window `[startMs..endMs]` for seekbar indicator + jump pill.
+     */
+    suspend fun bestPartWindow(
+        song: Song,
+        durationMs: Long,
+        lyrics: List<LyricLine>? = null,
+    ): BestPartWindow? = bestPartMs(song)?.let { start ->
+        BestPartWindow(start, start + 20_000L)
+    }
+
     /** The looping clip over the cover, decoded however this platform decodes video. */
     @Composable
     fun CanvasVideo(spec: CanvasVideoSpec, modifier: Modifier)
@@ -211,6 +222,8 @@ internal fun videoQualityLabel(height: Int): String = when {
     height >= 720 -> "HD"
     else -> "${height}p"
 }
+
+data class BestPartWindow(val startMs: Long, val endMs: Long)
 
 /** Whether [song]'s picture can be shown here — a music video, on a platform that plays one. */
 internal fun showsMusicVideo(song: Song): Boolean =

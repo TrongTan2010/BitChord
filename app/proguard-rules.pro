@@ -69,6 +69,7 @@
 
 # ---- WebView bridges ------------------------------------------------------------
 # PoToken minting and the Spotify token page call back into these from JavaScript.
+-keep class com.music.bitchord.data.canvas.SpotifyToken$** { *; }
 -keepclassmembers class * {
     @android.webkit.JavascriptInterface <methods>;
 }

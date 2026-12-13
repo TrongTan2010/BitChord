@@ -47,6 +47,7 @@ object BestParts {
 
     /** Starts already worked out this run, so reopening the story doesn't ask twice. */
     private val starts = ConcurrentHashMap<String, BestPartStart>()
+    private val windows = ConcurrentHashMap<String, Pair<Long, Long>>()
 
     /** What is already known about [videoId], without asking anything. */
     fun known(videoId: String): BestPartStart? = starts[videoId]
@@ -62,17 +63,37 @@ object BestParts {
     suspend fun startFor(context: Context, song: Song): BestPartStart {
         starts[song.videoId]?.let { return it }
         ensureLoaded(context)
-        // The Replay's songs come off the listening files, which keep no
-        // length, and a lyrics lookup can't match without one. The curve covers
-        // the whole video, so its length stands in: which is why the words are
-        // asked for after the curve rather than alongside it.
         val heat = heatmapFor(song)
         val durationMs = song.durationText.durationMillis().takeIf { it > 0 } ?: heat?.durationMs ?: 0L
         val lines = syncedLines(context, song, durationMs).orEmpty()
         val result = BestPart.pick(heat, lines, durationMs)
-        // A fallback is not remembered: the network may be back next time.
         if (result.source != BestPartStart.Source.FALLBACK) starts[song.videoId] = result
         return result
+    }
+
+    /**
+     * Best-part window `(startMs, endMs)` for seekbar marker + quick jump, using
+     * YouTube Most Replayed heatmap first and falling back to synced lyrics chorus analysis
+     * (works for YouTube Music, SoundCloud, Spotify, and local songs).
+     */
+    suspend fun windowFor(
+        context: Context,
+        song: Song,
+        knownDurationMs: Long = 0L,
+        knownLyrics: List<LyricLine>? = null,
+    ): Pair<Long, Long>? {
+        windows[song.videoId]?.let { return it }
+        ensureLoaded(context)
+        val heat = heatmapFor(song)
+        val durationMs = knownDurationMs.takeIf { it > 0 }
+            ?: song.durationText.durationMillis().takeIf { it > 0 }
+            ?: heat?.durationMs
+            ?: 0L
+        val lines = knownLyrics?.takeIf(EmbeddedLyrics::isSynced)
+            ?: syncedLines(context, song, durationMs).orEmpty()
+        val window = BestPart.pickWindow(heat, lines, durationMs) ?: return null
+        windows[song.videoId] = window
+        return window
     }
 
     // ── The curve ───────────────────────────────────────────────────────────

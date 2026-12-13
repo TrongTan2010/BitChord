@@ -72,7 +72,7 @@ object SpotifyToken {
     @Volatile private var clientTokenExpiresAtMs = 0L
 
     private data class SessionInfo(val clientVersion: String, val deviceId: String)
-    private data class HarvestedToken(val token: String, val expiresAt: Long, val clientId: String?)
+    internal data class HarvestedToken(val token: String, val expiresAt: Long, val clientId: String?)
 
     fun init(context: Context) {
         appContext = context.applicationContext
@@ -84,6 +84,11 @@ object SpotifyToken {
         cachedClientId = null
         cachedClientToken = null
         clientTokenExpiresAtMs = 0L
+    }
+
+    suspend fun forceRefreshAccessToken(): String? {
+        invalidate()
+        return accessToken()
     }
 
     /**
@@ -109,12 +114,13 @@ object SpotifyToken {
             cachedAccessToken?.let { if (stillNow < accessTokenExpiresAtMs - 30_000) return@withLock it }
 
             val context = appContext
-            if (context == null) {
-                Log.w(TAG, "SpotifyToken.init was never called; no context for the harvest")
-                return@withLock null
+            val harvested = if (context != null) {
+                withContext(Dispatchers.Main) { harvestViaWebView(context, cookie) }
+                    ?: withContext(Dispatchers.IO) { harvestViaDirectEndpoint(cookie) }
+            } else {
+                Log.w(TAG, "SpotifyToken.init was never called; trying direct fallback")
+                withContext(Dispatchers.IO) { harvestViaDirectEndpoint(cookie) }
             }
-
-            val harvested = withContext(Dispatchers.Main) { harvestViaWebView(context, cookie) }
             if (harvested == null) {
                 Log.w(TAG, "token harvest failed or timed out")
                 return@withLock null
@@ -282,8 +288,49 @@ object SpotifyToken {
             } catch (e) {}
             return origSend.apply(this, arguments);
           };
+          var tryReadSessionScript = function () {
+            try {
+              var el = document.getElementById('session');
+              if (el && el.textContent && el.textContent.indexOf('accessToken') !== -1) {
+                report(el.textContent);
+              }
+            } catch (e) {}
+          };
+          if (document.readyState === 'loading') {
+            document.addEventListener('DOMContentLoaded', tryReadSessionScript);
+          } else {
+            tryReadSessionScript();
+          }
         })();
     """.trimIndent()
+
+    internal fun harvestViaDirectEndpoint(cookie: String): HarvestedToken? {
+        val request = Request.Builder()
+            .url("https://open.spotify.com/get_access_token?reason=transport&productType=web_player")
+            .header("Cookie", "sp_dc=$cookie")
+            .header("User-Agent", CANVAS_UA)
+            .header("Accept", "application/json")
+            .header("App-Platform", "WebPlayer")
+            .header("Origin", "https://open.spotify.com")
+            .header("Referer", "https://open.spotify.com/")
+            .build()
+        return runCatching {
+            Http.client.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) return@use null
+                val body = response.body?.string() ?: return@use null
+                val root = json.parseToJsonElement(body).jsonObject
+                val token = root["accessToken"]?.jsonPrimitive?.contentOrNull
+                val anonymous = root["isAnonymous"]?.jsonPrimitive?.contentOrNull
+                    ?.toBooleanStrictOrNull() ?: false
+                if (token.isNullOrBlank() || anonymous) return@use null
+                val expiresAt = root["accessTokenExpirationTimestampMs"]?.jsonPrimitive?.contentOrNull
+                    ?.toLongOrNull()?.takeIf { it > System.currentTimeMillis() }
+                    ?: (System.currentTimeMillis() + DEFAULT_TOKEN_LIFETIME_MS)
+                val clientId = root["clientId"]?.jsonPrimitive?.contentOrNull
+                HarvestedToken(token, expiresAt, clientId)
+            }
+        }.getOrNull()
+    }
 
     /**
      * The second header these endpoints have started demanding alongside the

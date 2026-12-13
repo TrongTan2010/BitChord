@@ -35,6 +35,8 @@ import com.music.bitchord.data.model.Account
 import com.music.bitchord.data.settings.AppSettings
 import kotlin.math.roundToInt
 
+import com.music.bitchord.auth.clearSoundCloudWebSession
+
 @Composable
 fun AccountAndScrobblingScreen(
     signedIn: Boolean,
@@ -49,6 +51,8 @@ fun AccountAndScrobblingScreen(
     onOpenSpotify: () -> Unit,
     contentPadding: PaddingValues,
     modifier: Modifier = Modifier,
+    onOpenSpotifyToken: () -> Unit = {},
+    onOpenSoundCloud: () -> Unit = {},
 ) {
     val lastfmEnabled by AppSettings.lastfmEnabled.collectAsStateWithLifecycle()
     val lastfmUsername by AppSettings.lastfmUsername.collectAsStateWithLifecycle()
@@ -66,6 +70,8 @@ fun AccountAndScrobblingScreen(
     val discordUsername by AppSettings.discordUsername.collectAsStateWithLifecycle()
     val discordRpcEnabled by AppSettings.discordRpcEnabled.collectAsStateWithLifecycle()
     val spotifyConnected by AppSettings.spotifySpdcToken.collectAsStateWithLifecycle()
+    val soundcloudToken by AppSettings.soundcloudOauthToken.collectAsStateWithLifecycle()
+    val soundcloudUsername by AppSettings.soundcloudUsername.collectAsStateWithLifecycle()
     val youtubePremiumAudio by AppSettings.youtubePremiumAudio.collectAsStateWithLifecycle()
 
     Column(
@@ -129,6 +135,13 @@ fun AccountAndScrobblingScreen(
                 ),
                 onClick = onOpenSpotify,
             )
+            RowDivider()
+            SettingsRow(
+                icon = SfIcons.Tune,
+                title = stringResource(R.string.spotify_use_spdc_token),
+                subtitle = stringResource(R.string.spotify_canvas_setup_description),
+                onClick = onOpenSpotifyToken,
+            )
             if (spotifyConnected.isNotBlank()) {
                 FullWidthDivider()
                 DestructiveRow(
@@ -136,6 +149,33 @@ fun AccountAndScrobblingScreen(
                     onClick = {
                         clearSpotifyWebSession()
                         AppSettings.setSpotifySpdcToken("")
+                    },
+                )
+            }
+        }
+
+        SettingsGroup(
+            header = stringResource(R.string.soundcloud),
+            footer = stringResource(R.string.soundcloud_connect_subtitle),
+        ) {
+            SettingsRow(
+                icon = SfIcons.Cloud,
+                title = stringResource(R.string.soundcloud),
+                subtitle = when {
+                    soundcloudToken.isNotBlank() && soundcloudUsername.isNotBlank() ->
+                        stringResource(R.string.sharing_as, soundcloudUsername)
+                    soundcloudToken.isNotBlank() -> stringResource(R.string.connected)
+                    else -> stringResource(R.string.tap_to_connect)
+                },
+                onClick = onOpenSoundCloud,
+            )
+            if (soundcloudToken.isNotBlank()) {
+                FullWidthDivider()
+                DestructiveRow(
+                    label = stringResource(R.string.soundcloud_disconnect),
+                    onClick = {
+                        clearSoundCloudWebSession()
+                        AppSettings.clearSoundCloudAccount()
                     },
                 )
             }

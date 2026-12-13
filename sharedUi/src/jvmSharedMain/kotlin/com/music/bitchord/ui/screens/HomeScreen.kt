@@ -155,6 +155,8 @@ fun HomeScreen(
     artworkMotion: Boolean = true,
     /** The Replay year story's button beside the wordmark, or null for none. See [ReplayYearButton]. */
     replayYear: ReplayYearBadge? = null,
+    /** Quick switcher between YT Music, SoundCloud, and Spotify catalogs. */
+    sourceSwitcher: (@Composable () -> Unit)? = null,
 ) {
     // Top Picks' pictures and motion wait for the feed — see LocalArtworkImages.
     val feedReady = state !is UiState.Loading
@@ -188,6 +190,11 @@ fun HomeScreen(
         ) {
             if (title != null) {
                 item { HomeTitle(title, replayYear) }
+            }
+            if (sourceSwitcher != null) {
+                item(key = "home-source-switcher") {
+                    sourceSwitcher()
+                }
             }
             if (!signedIn && onSignIn != null) {
                 item {

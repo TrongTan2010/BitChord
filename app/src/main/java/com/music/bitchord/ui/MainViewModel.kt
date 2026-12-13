@@ -28,8 +28,12 @@ import java.time.LocalDateTime
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.first
 import kotlin.coroutines.cancellation.CancellationException
+import com.music.bitchord.data.model.CatalogSource
 import com.music.bitchord.data.model.SPOTIFY_MISSING_PREFIX
 import com.music.bitchord.data.model.SPOTIFY_PENDING_PREFIX
+import com.music.bitchord.data.soundcloud.SOUNDCLOUD_PAGE_PREFIX
+import com.music.bitchord.data.soundcloud.SoundCloudApi
+import com.music.bitchord.data.soundcloud.SoundCloudApiClient.Companion.toSong
 import com.music.bitchord.data.spotify.SPOTIFY_PAGE_PREFIX
 import com.music.bitchord.data.spotify.SpotifyImporter
 import com.music.bitchord.data.spotify.SpotifyLibrary
@@ -117,8 +121,8 @@ import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicLong
 
-/** What the Search tab searches: YouTube Music, or the Local Music folder on this device. */
-enum class SearchSource { YOUTUBE, LIBRARY, ADDONS }
+/** What the Search tab searches across primary catalogs, local library, or addons. */
+enum class SearchSource { YOUTUBE, SOUNDCLOUD, SPOTIFY, LIBRARY, ADDONS }
 
 class MainViewModel(app: Application) : AndroidViewModel(app) {
 
@@ -127,6 +131,16 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     // Process-wide, so the playback service offers Like on the same tracks.
     private val _signedIn = SignedIn.state(app)
     val signedIn: StateFlow<Boolean> = _signedIn.asStateFlow()
+
+    /** Active online catalog source on Home tab; defaults to YouTube Music (#1). */
+    private val _homeCatalogSource = MutableStateFlow(CatalogSource.YOUTUBE_MUSIC)
+    val homeCatalogSource: StateFlow<CatalogSource> = _homeCatalogSource.asStateFlow()
+
+    fun setHomeCatalogSource(source: CatalogSource) {
+        if (_homeCatalogSource.value == source) return
+        _homeCatalogSource.value = source
+        loadHome()
+    }
 
     private val _home = MutableStateFlow<UiState<List<HomeShelf>>>(UiState.Loading)
     val home: StateFlow<UiState<List<HomeShelf>>> = _home.asStateFlow()
@@ -1862,10 +1876,49 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun loadHome() {
         val identity = listenerKey()
         val generation = homeLoadGeneration.incrementAndGet()
+        val catalogSource = _homeCatalogSource.value
         _home.value = UiState.Loading
         homeContinuation = null
         homeSeenTitles.clear()
         _homeLoadingMore.value = false
+        if (catalogSource != CatalogSource.YOUTUBE_MUSIC) {
+            _homeRecentlyPlayedLoading.value = false
+            _homePendingShelves.value = 0
+            _topPicks.value = null
+            viewModelScope.launch {
+                val result = runCatching {
+                    when (catalogSource) {
+                        CatalogSource.SOUNDCLOUD ->
+                            com.music.bitchord.data.soundcloud.SoundCloudApi.homeShelves()
+                        CatalogSource.SPOTIFY -> {
+                            if (AppSettings.spotifySpdcToken.value.isBlank()) {
+                                throw IllegalStateException(text(R.string.spotify_search_sign_in))
+                            }
+                            val configId = SourceRegistry.builtInConfigId(SourceKind.SPOTIFY)
+                            com.music.bitchord.data.spotify.SpotifyLibrary.homeShelves { trackId ->
+                                SourceRegistry.trackKey(configId, trackId)
+                            }
+                        }
+                        CatalogSource.YOUTUBE_MUSIC -> emptyList()
+                    }
+                }
+                if (!isCurrentHomeLoad(identity, generation) || _homeCatalogSource.value != catalogSource) {
+                    return@launch
+                }
+                _home.value = result.fold(
+                    onSuccess = { shelves ->
+                        if (shelves.isEmpty()) {
+                            UiState.Error(text(R.string.no_results))
+                        } else {
+                            homeSeenTitles.addAll(shelves.map { it.title.lowercase(Locale.ROOT) })
+                            UiState.Success(shelves)
+                        }
+                    },
+                    onFailure = { failure -> UiState.Error(failure.friendly()) },
+                )
+            }
+            return
+        }
         _homeRecentlyPlayedLoading.value = _signedIn.value
         // The core feed plus one browse per supplement. Recently played is left
         // out: it has its own skeleton at the head of the page rather than the
@@ -2037,6 +2090,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Refreshes the core feed without blanking the current Play page first. */
     private suspend fun refreshHome(identity: String?) = coroutineScope {
+        if (_homeCatalogSource.value != CatalogSource.YOUTUBE_MUSIC) {
+            loadHome()
+            return@coroutineScope
+        }
         val recent = if (_signedIn.value) async { YtMusicRepository.homeRecentlyPlayed() } else null
         // Top Picks keeps to its hour; a pull refreshes the feed, not the
         // picks, unless the hour has already turned over.
@@ -2370,7 +2427,17 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         _searchScrollReset.value += 1
         when (source) {
             SearchSource.LIBRARY -> loadLibrarySongs()
-            SearchSource.YOUTUBE -> submitSearch()
+            SearchSource.YOUTUBE,
+            SearchSource.SOUNDCLOUD,
+            SearchSource.SPOTIFY -> {
+                if (_query.value.isNotBlank()) submitSearch()
+                else {
+                    newestRequestId.incrementAndGet()
+                    searchSession = null
+                    _searchLoadingMore.value = false
+                    _results.value = null
+                }
+            }
             SearchSource.ADDONS -> if (_query.value.isNotBlank()) submitSearch()
         }
     }
@@ -2423,16 +2490,29 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val filter: SearchFilter,
         val requestId: Long,
         val refresh: Boolean = false,
+        val source: SearchSource = SearchSource.YOUTUBE,
     )
 
-    private fun cacheKey(query: String, filter: SearchFilter) = "${filter.name}:$query"
+    private fun cacheKey(
+        query: String,
+        filter: SearchFilter,
+        source: SearchSource = _searchSource.value,
+    ): String {
+        val scope = if (source == SearchSource.YOUTUBE) filter.name else "TRACKS"
+        return "${source.name}:$scope:$query"
+    }
 
     /**
      * The results of the longest earlier query this one starts with — near
      * enough to leave up while the narrower search runs.
      */
-    private fun prefixMatch(query: String, filter: SearchFilter): List<SearchResult>? {
-        val prefix = "${filter.name}:"
+    private fun prefixMatch(
+        query: String,
+        filter: SearchFilter,
+        source: SearchSource = _searchSource.value,
+    ): List<SearchResult>? {
+        val scope = if (source == SearchSource.YOUTUBE) filter.name else "TRACKS"
+        val prefix = "${source.name}:$scope:"
         return searchCache.snapshot()
             .filterKeys { it.startsWith(prefix) && query.startsWith(it.removePrefix(prefix), true) }
             .maxByOrNull { it.key.length }
@@ -2455,7 +2535,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         _searchScrollReset.value += 1
         searchSession = null
         _searchLoadingMore.value = false
-        searchRequests.tryEmit(SearchRequest(query, _filter.value, id, refresh))
+        searchRequests.tryEmit(SearchRequest(query, _filter.value, id, refresh, _searchSource.value))
     }
 
     /**
@@ -2480,12 +2560,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private fun startSearchPipeline() = viewModelScope.launch {
         searchRequests
             .collectLatest { request ->
-                val key = cacheKey(request.query, request.filter)
+                val key = cacheKey(request.query, request.filter, request.source)
                 // Something to look at immediately: the exact answer if this
                 // query has been run before, otherwise the closest earlier
                 // one. Only fall back to a spinner with neither.
                 val exact = searchCache.get(key)
-                val cached = exact?.rows ?: prefixMatch(request.query, request.filter)
+                val cached = exact?.rows ?: prefixMatch(request.query, request.filter, request.source)
                 _results.value = cached?.let { UiState.Success(it) } ?: UiState.Loading
                 // An explicit submit still has to reach the server even when
                 // the same query is cached: that call is what records it in
@@ -2495,24 +2575,65 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     return@collectLatest
                 }
 
-                if (request.filter.requiresAuth && !_signedIn.value) {
+                if (request.source == SearchSource.YOUTUBE && request.filter.requiresAuth && !_signedIn.value) {
                     _results.value = UiState.Error(text(R.string.library_sign_in_description))
                     return@collectLatest
                 }
 
-                // Search is YouTube's alone. A module is a *substitution*
-                // layer, not a catalogue to browse: it never has cover art,
-                // radio, related tracks or an album page, so its rows arrived
-                // in the results list looking like YouTube's and then behaved
-                // nothing like them. Every track found here takes the ordinary
-                // YouTube path and is handed to the module at playback time —
-                // see [SourceResolver.substituteForYouTube] — which upgrades
-                // the ones it holds without any of them having to be a
-                // separate row to pick between.
-                // Signed in whenever there is an account: YouTube ranks a
-                // search by the listener's history, and an anonymous one is
-                // what filled results with songs the user never plays.
-                val result = YtMusicRepository.searchPage(request.query, request.filter, anonymous = false)
+                val result = when (request.source) {
+                    SearchSource.SOUNDCLOUD -> {
+                        val configId = SourceRegistry.builtInConfigId(SourceKind.SOUNDCLOUD)
+                        runCatching {
+                            val tracks = com.music.bitchord.data.soundcloud.SoundCloudApi.searchTracks(
+                                request.query,
+                                limit = 30,
+                            )
+                            val rows = with(com.music.bitchord.data.soundcloud.SoundCloudApiClient.Companion) {
+                                tracks.map { track -> SearchResult.Track(track.toSong(configId)) }
+                            }
+                            YtMusicRepository.SearchPage(rows = rows, continuation = null)
+                        }
+                    }
+                    SearchSource.SPOTIFY -> {
+                        if (AppSettings.spotifySpdcToken.value.isBlank()) {
+                            if (request.requestId == newestRequestId.get()) {
+                                _results.value = UiState.Error(text(R.string.spotify_search_sign_in))
+                            }
+                            return@collectLatest
+                        }
+                        val configId = SourceRegistry.builtInConfigId(SourceKind.SPOTIFY)
+                        runCatching {
+                            val tracks = com.music.bitchord.data.spotify.SpotifyLibrary.searchTracks(
+                                request.query,
+                                limit = 30,
+                            )
+                            val rows = tracks.map { track ->
+                                val sec = track.durationMs / 1000
+                                val durationText = if (sec > 0) {
+                                    String.format(Locale.US, "%d:%02d", sec / 60, sec % 60)
+                                } else {
+                                    null
+                                }
+                                SearchResult.Track(
+                                    Song(
+                                        videoId = SourceRegistry.trackKey(configId, track.id),
+                                        title = track.title,
+                                        artist = track.artist,
+                                        thumbnailUrl = track.imageUrl,
+                                        durationText = durationText,
+                                        albumName = track.album,
+                                    ),
+                                )
+                            }
+                            YtMusicRepository.SearchPage(rows = rows, continuation = null)
+                        }
+                    }
+                    else -> {
+                        // Signed in whenever there is an account: YouTube ranks a
+                        // search by the listener's history.
+                        YtMusicRepository.searchPage(request.query, request.filter, anonymous = false)
+                    }
+                }
                 // A search that has been superseded shouldn't land on screen,
                 // whether it succeeded or failed.
                 if (request.requestId != newestRequestId.get()) return@collectLatest
@@ -2872,6 +2993,40 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    private fun openSoundCloudPage(
+        browseId: String,
+        title: String,
+        subtitle: String,
+        thumbnailUrl: String?,
+    ) {
+        _detailStack.value += DetailPage(
+            browseId = browseId,
+            title = title,
+            subtitle = subtitle,
+            thumbnailUrl = thumbnailUrl,
+            songs = UiState.Loading,
+            type = BrowseType.PLAYLIST,
+        )
+        viewModelScope.launch {
+            val state = runCatching {
+                com.music.bitchord.data.soundcloud.SoundCloudApi.playlistTracks(browseId)
+            }.fold(
+                onSuccess = { tracks ->
+                    if (tracks.isEmpty()) UiState.Error(text(R.string.no_tracks_here))
+                    else UiState.Success(tracks)
+                },
+                onFailure = { failure -> UiState.Error(failure.friendly()) },
+            )
+            _detailStack.value = _detailStack.value.map { page ->
+                if (page.browseId == browseId && page.songs is UiState.Loading) {
+                    page.copy(songs = state)
+                } else {
+                    page
+                }
+            }
+        }
+    }
+
     fun openDetail(
         browseId: String,
         title: String,
@@ -2890,6 +3045,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         ) return
         if (browseId.startsWith(SPOTIFY_PAGE_PREFIX)) {
             openSpotifyPage(browseId, title, subtitle, thumbnailUrl)
+            return
+        }
+        if (browseId.startsWith(com.music.bitchord.data.soundcloud.SOUNDCLOUD_PAGE_PREFIX)) {
+            openSoundCloudPage(browseId, title, subtitle, thumbnailUrl)
             return
         }
         val resolved = browseTypeOf(browseId, type)

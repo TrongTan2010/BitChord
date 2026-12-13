@@ -7,8 +7,11 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.drag
 import androidx.compose.foundation.layout.Box
@@ -359,6 +362,8 @@ fun MiniPlayer(
     onNext: () -> Unit,
     onPrevious: () -> Unit,
     onExpand: () -> Unit,
+    isLiked: Boolean = false,
+    onToggleLike: (() -> Unit)? = null,
     /** @see com.music.bitchord.data.listentogether.ListenTogether.State.controlsLocked */
     controlsLocked: Boolean = false,
     onBlockedControl: () -> Unit = {},
@@ -380,11 +385,14 @@ fun MiniPlayer(
         active = animationsActive && !isLoading,
         reduceMotion = reduceAnimation,
     )
-    // percent rather than a dp figure, so the corner stays exactly half the
-    // height if the row's contents ever change it — which is what keeps a pill
-    // a pill instead of a rounded rectangle. Same idiom as [FloatingBottomBar]
-    // directly below it, so the two shapes are the same family.
-    val shape = RoundedCornerShape(percent = 50)
+    val shape = rememberLiquidGlassPillShape()
+    val dynamicTint = LocalDynamicGlassTint.current.value
+    val baseSurface = if (dynamicTint != null) {
+        androidx.compose.ui.graphics.lerp(MaterialTheme.colorScheme.surface, dynamicTint, 0.14f)
+    } else {
+        MaterialTheme.colorScheme.surface
+    }
+    val edgeColor = dynamicTint?.copy(alpha = 0.28f) ?: Color.White.copy(alpha = 0.10f)
     Box(
         modifier = modifier
             .padding(horizontal = BAR_GUTTER)
@@ -405,15 +413,15 @@ fun MiniPlayer(
             .clip(shape)
             .then(
                 if (reduceDynamicBlur) {
-                    Modifier.background(MaterialTheme.colorScheme.surface)
+                    Modifier.background(baseSurface)
                 } else {
                     Modifier.optimizedHazeEffect(
                         state = hazeState,
-                        style = HazeMaterials.thin(MaterialTheme.colorScheme.surface),
+                        style = HazeMaterials.thin(baseSurface),
                     )
                 },
             )
-            .border(0.5.dp, Color.White.copy(alpha = 0.10f), shape)
+            .border(0.5.dp, edgeColor, shape)
             // Deliberately silent: the whole bar is the target, so it catches
             // stray taps meant for the page behind it, and the sheet rising is
             // its own confirmation. The glyphs on it still buzz.
@@ -474,52 +482,138 @@ fun MiniPlayer(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            if (isLoading) {
-                Box(Modifier.size(GLYPH_SLOT), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator(
-                        color = MaterialTheme.colorScheme.onBackground,
-                        strokeWidth = 2.dp,
-                        modifier = Modifier.size(SPINNER_SIZE),
-                    )
-                }
-            } else {
-                IconButton(
-                    onClick = {
-                        haptics.play(if (isPlaying) Haptic.Pause else Haptic.Resume)
-                        playPauseMotion.onTap()
-                        onPlayPause()
-                    },
-                    modifier = Modifier.size(GLYPH_SLOT),
-                ) {
-                    PlayerPlayPauseGlyph(
-                        motion = playPauseMotion,
-                        play = Icons.Rounded.PlayArrow,
-                        pause = Icons.Rounded.Pause,
-                        playPainter = rememberVectorPainter(Icons.Rounded.PlayArrow),
-                        pausePainter = rememberVectorPainter(Icons.Rounded.Pause),
-                        contentDescription = stringResource(if (isPlaying) R.string.pause else R.string.play),
-                        tint = MaterialTheme.colorScheme.onBackground,
-                        modifier = Modifier.size(GLYPH_SIZE),
-                    )
-                }
-            }
-            Spacer(Modifier.width(TRANSPORT_GAP))
-            // Faded and inert rather than removed while the host holds the
-            // controls, so the bar keeps its shape — see [controlsLocked].
-            IconButton(
-                onClick = {
-                    haptics.play(Haptic.SkipNext)
-                    nextMotion.onTap()
-                    onNext()
-                },
-                enabled = !controlsLocked,
-                modifier = Modifier.size(GLYPH_SLOT),
+            Spacer(Modifier.width(8.dp))
+            val showPrevious by AppSettings.miniPlayerShowPrevious.collectAsStateWithLifecycle()
+            val showLike by AppSettings.miniPlayerShowLike.collectAsStateWithLifecycle()
+            val showNext by AppSettings.miniPlayerShowNext.collectAsStateWithLifecycle()
+            val buttonCount = (if (showPrevious) 1 else 0) +
+                1 +
+                (if (showLike && onToggleLike != null) 1 else 0) +
+                (if (showNext) 1 else 0)
+            val buttonSlot = if (buttonCount >= 3) 36.dp else GLYPH_SLOT
+            androidx.compose.foundation.layout.Row(
+                horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(2.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                MiniPlayerNextGlyph(
-                    motion = nextMotion,
-                    tint = MaterialTheme.colorScheme.onBackground
-                        .copy(alpha = if (controlsLocked) 0.3f else 1f),
-                )
+                if (showPrevious) {
+                    val prevMotion = rememberPlayerSkipMotion(active = animationsActive, reduceMotion = reduceAnimation)
+                    IconButton(
+                        onClick = {
+                            haptics.play(Haptic.SkipPrevious)
+                            prevMotion.onTap()
+                            onPrevious()
+                        },
+                        enabled = !controlsLocked,
+                        modifier = Modifier.size(buttonSlot),
+                    ) {
+                        PlayerSkipGlyph(
+                            motion = prevMotion,
+                            contentDescription = stringResource(R.string.widget_previous),
+                            tint = MaterialTheme.colorScheme.onBackground
+                                .copy(alpha = if (controlsLocked) 0.3f else 1f),
+                            previous = true,
+                            modifier = Modifier
+                                .size(NEXT_GLYPH_SIZE)
+                                .graphicsLayer { scaleY = 0.85f },
+                        )
+                    }
+                }
+                if (isLoading) {
+                    Box(Modifier.size(buttonSlot), contentAlignment = Alignment.Center) {
+                        CircularProgressIndicator(
+                            color = MaterialTheme.colorScheme.onBackground,
+                            strokeWidth = 2.dp,
+                            modifier = Modifier.size(SPINNER_SIZE),
+                        )
+                    }
+                } else {
+                    val playInteraction = remember { MutableInteractionSource() }
+                    val playPressed by playInteraction.collectIsPressedAsState()
+                    val playScale by animateFloatAsState(
+                        targetValue = if (playPressed) 0.88f else 1f,
+                        animationSpec = spring(dampingRatio = 0.7f, stiffness = 500f),
+                        label = "miniPlayScale",
+                    )
+                    IconButton(
+                        onClick = {
+                            haptics.play(if (isPlaying) Haptic.Pause else Haptic.Resume)
+                            playPauseMotion.onTap()
+                            onPlayPause()
+                        },
+                        interactionSource = playInteraction,
+                        modifier = Modifier
+                            .size(buttonSlot)
+                            .graphicsLayer {
+                                scaleX = playScale
+                                scaleY = playScale
+                            },
+                    ) {
+                        PlayerPlayPauseGlyph(
+                            motion = playPauseMotion,
+                            play = Icons.Rounded.PlayArrow,
+                            pause = Icons.Rounded.Pause,
+                            playPainter = rememberVectorPainter(Icons.Rounded.PlayArrow),
+                            pausePainter = rememberVectorPainter(Icons.Rounded.Pause),
+                            contentDescription = stringResource(if (isPlaying) R.string.pause else R.string.play),
+                            tint = MaterialTheme.colorScheme.onBackground,
+                            modifier = Modifier.size(GLYPH_SIZE),
+                        )
+                    }
+                }
+                if (showLike && onToggleLike != null) {
+                    val likeInteraction = remember { MutableInteractionSource() }
+                    val likePressed by likeInteraction.collectIsPressedAsState()
+                    val likeScale by animateFloatAsState(
+                        targetValue = if (likePressed) 0.86f else 1f,
+                        animationSpec = spring(dampingRatio = 0.65f, stiffness = 520f),
+                        label = "miniLikeScale",
+                    )
+                    IconButton(
+                        onClick = {
+                            haptics.play(Haptic.Tap)
+                            onToggleLike()
+                        },
+                        interactionSource = likeInteraction,
+                        modifier = Modifier
+                            .size(buttonSlot)
+                            .graphicsLayer {
+                                scaleX = likeScale
+                                scaleY = likeScale
+                            },
+                    ) {
+                        androidx.compose.material3.Icon(
+                            imageVector = if (isLiked) {
+                                com.music.bitchord.ui.icons.SfIcons.HeartFill
+                            } else {
+                                com.music.bitchord.ui.icons.SfIcons.Heart
+                            },
+                            contentDescription = stringResource(if (isLiked) R.string.remove_from_liked else R.string.like),
+                            tint = if (isLiked) {
+                                dynamicTint ?: MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.onBackground.copy(alpha = 0.82f)
+                            },
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                }
+                if (showNext) {
+                    IconButton(
+                        onClick = {
+                            haptics.play(Haptic.SkipNext)
+                            nextMotion.onTap()
+                            onNext()
+                        },
+                        enabled = !controlsLocked,
+                        modifier = Modifier.size(buttonSlot),
+                    ) {
+                        MiniPlayerNextGlyph(
+                            motion = nextMotion,
+                            tint = MaterialTheme.colorScheme.onBackground
+                                .copy(alpha = if (controlsLocked) 0.3f else 1f),
+                        )
+                    }
+                }
             }
         }
     }

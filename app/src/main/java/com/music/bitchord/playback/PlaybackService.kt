@@ -1870,9 +1870,12 @@ class PlaybackService : MediaLibraryService() {
         // carrying two contradictory User-Agent headers.
         val resolvingFactory = ResolvingDataSource.Factory(
             // Innermost, so it chunks the real googlevideo URL the resolver
-            // above has already substituted in — see [ChunkedDataSource] for
-            // why an open-ended read of one is worth avoiding.
-            ChunkedDataSource.Factory(OkHttpDataSource.Factory(Http.client), STREAM_CHUNK_BYTES),
+            // above has already substituted in — adaptive 1MB start / 2MB steady.
+            ChunkedDataSource.Factory(
+                upstream = OkHttpDataSource.Factory(Http.client),
+                initialChunkBytes = INITIAL_STREAM_CHUNK_BYTES,
+                steadyChunkBytes = STEADY_STREAM_CHUNK_BYTES,
+            ),
         ) { dataSpec ->
             // Wrapped rather than folded into the resolver above so the record
             // is made in one place for every branch of it, and made from what
@@ -4925,10 +4928,15 @@ class PlaybackService : MediaLibraryService() {
         error: PlaybackException,
     ): Boolean {
         val playbackUri = uri ?: return false
-        // A track the listener picked from an addon is that addon's or nothing:
-        // a YouTube Opus copy under it is a different, lesser recording they
-        // did not ask for. Let the ordinary retry/skip path deal with it.
-        if (playbackUri.authority == "source") return false
+        // A track the listener picked from an addon stays strict; built-in
+        // SoundCloud/Spotify/JioSaavn sources fall back cleanly to YouTube Music.
+        if (playbackUri.authority == "source") {
+            val sourceKind = playbackUri.getQueryParameter("s")
+                ?.let { SourceRegistry.config(it)?.kind }
+            if (!PlaybackFallback.allowsSourceFallbackToYouTube(playbackUri.toString(), sourceKind)) {
+                return false
+            }
+        }
         val videoId = playbackUri.getQueryParameter("v")
         val substituted = videoId?.let(StreamChoice::isSubstitute) == true
         if (!PlaybackFallback.isAlternative(playbackUri.toString(), substituted)) return false
@@ -4937,7 +4945,7 @@ class PlaybackService : MediaLibraryService() {
             playbackUri = playbackUri,
             position = position,
             keepComplete = isNetworkFault(error),
-            why = "failed on a higher-quality source",
+            why = "failed on a higher-quality or third-party source",
         )
     }
 
@@ -10597,8 +10605,14 @@ class PlaybackService : MediaLibraryService() {
          */
         const val DISCORD_TEARDOWN_TIMEOUT_MS = 3_000L
 
-        /** Upper bound per range; [PlayerClient.rangeBytesFor] narrows it per client. */
-        const val STREAM_CHUNK_BYTES = 1L * 1024 * 1024
+        /** Initial range size (1MB) for fast track/remix start; steps up to [STEADY_STREAM_CHUNK_BYTES]. */
+        const val INITIAL_STREAM_CHUNK_BYTES = 1L * 1024 * 1024
+
+        /** Steady-state range size (2MB) for fewer HTTP round trips on long tracks/remixes. */
+        const val STEADY_STREAM_CHUNK_BYTES = 2L * 1024 * 1024
+
+        /** Upper bound per initial range; [PlayerClient.rangeBytesFor] narrows it per client. */
+        const val STREAM_CHUNK_BYTES = INITIAL_STREAM_CHUNK_BYTES
 
         /** Shortest gap "skip silence" is allowed to touch. */
         const val MIN_SILENCE_US = 1_000_000L

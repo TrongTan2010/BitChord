@@ -1671,4 +1671,29 @@
     <string name="replay_year_summary_minutes">Przesłuchane minuty</string>
     <string name="replay_year_mute">Wycisz historię</string>
     <string name="replay_year_unmute">Włącz dźwięk historii</string>
+
+    <string name="soundcloud_sign_in">Zaloguj się w SoundCloud</string>
+    <string name="soundcloud_connect_subtitle">Zaloguj się, aby zsynchronizować polubienia i playlisty, lub odtwarzaj bezpośrednio bez konta.</string>
+    <string name="soundcloud_disconnect">Rozłącz</string>
+    <string name="soundcloud_use_oauth_token">Użyj tokena OAuth</string>
+    <string name="soundcloud_oauth_hint">Wklej wartość oauth_token z soundcloud.com</string>
+    <string name="spotify_search_sign_in">Połącz konto Spotify (sp_dc) w Ustawieniach, aby wyszukiwać i wczytywać bibliotekę.</string>
+    <string name="ai_lyrics_settings_title">Tłumaczenie tekstów AI</string>
+    <string name="ai_lyrics_settings_subtitle">Skonfiguruj Gemini AI Studio lub modele zgodne z OpenAI do tłumaczenia tekstów</string>
+    <string name="ai_lyrics_provider">Dostawca AI</string>
+    <string name="ai_lyrics_api_key">Klucz API</string>
+    <string name="ai_lyrics_base_url">Adres URL punktu końcowego</string>
+    <string name="ai_lyrics_model">Model</string>
+    <string name="ai_lyrics_test_key">Sprawdź klucz</string>
+    <string name="ai_lyrics_fetch_models">Pobierz modele</string>
+    <string name="ai_lyrics_search_models">Szukaj modeli</string>
+    <string name="liquid_glass_dynamic_tint">Dynamiczny odcień szkła okładki</string>
+    <string name="liquid_glass_dynamic_tint_subtitle">Płynnie barw powierzchnie Liquid Glass kolorami aktualnej okładki albumu</string>
+    <string name="liquid_glass_accent">Akcent kolorystyczny szkła</string>
+    <string name="liquid_glass_corner_radius">Zaokrąglenie rogów szkła</string>
+    <string name="liquid_glass_blur_intensity">Intensywność rozmycia szkła</string>
+    <string name="mini_player_buttons">Przyciski mini-odtwarzacza</string>
+    <string name="mini_player_show_previous">Pokaż przycisk Poprzedni</string>
+    <string name="mini_player_show_like">Pokaż przycisk Lubię to</string>
+    <string name="mini_player_show_next">Pokaż przycisk Następny</string>
 </resources>

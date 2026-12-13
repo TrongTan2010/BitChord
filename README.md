@@ -89,12 +89,23 @@
 
 <h1><a id="download"></a>Download</h1>
 
-<a href="https://github.com/kushagrasinghx/BitChord/releases" target="_blank" rel="noopener noreferrer"><img src="https://cdn.jsdelivr.net/gh/JMcrafter26/badges@main/src/assets/supported/android/cozy.svg" alt="Download for Android" height="55"/></a>
+<a href="https://github.com/TrongTan2010/BitChord/releases" target="_blank" rel="noopener noreferrer"><img src="https://cdn.jsdelivr.net/gh/JMcrafter26/badges@main/src/assets/supported/android/cozy.svg" alt="Download for Android" height="55"/></a>
 
-Grab the latest signed APK from the [Releases](https://github.com/kushagrasinghx/BitChord/releases) page. Sideloading requires enabling "Install unknown apps" for whichever app you download it with.
-
+Grab the latest APK from this fork's [Releases](https://github.com/TrongTan2010/BitChord/releases) page (upstream original by [kushagrasinghx/BitChord](https://github.com/kushagrasinghx/BitChord)). Sideloading requires enabling "Install unknown apps" for whichever app you download it with.
 
 </div>
+
+---
+
+## Fork Highlights & Attribution
+
+Built upon [BitChord](https://github.com/kushagrasinghx/BitChord) by **kushagrasinghx**, preserving BitChord's Bit-perfect USB DAC, AutoMix, Gapless, and Compose architecture, with core multi-source, smart-player, and iOS 26 Liquid Glass upgrades ported from **Mochy Music** ([TrongTan2010/Mochy-Music-1](https://github.com/TrongTan2010/Mochy-Music-1) `v1.2.10 (#226)` / [realidkroo/Mochy-Music](https://github.com/realidkroo/Mochy-Music)):
+
+- **3-Source Music Catalog & Fallback**: YouTube Music (#1 default Home, Search & automatic playback fallback) + SoundCloud (progressive MP3 / HLS Opus, charts, WebView/OAuth sync, auto `client_id` refresh) + Spotify (`sp_dc` library/search, WebView & endpoint token harvesting, R8-safe `@JavascriptInterface`, YT Music playback fallback).
+- **Best-Part Detection**: Highlights the climax/chorus segment on the scrubber bar using YouTube Most Replayed heatmaps with synced-lyrics chorus fallback and a quick-jump glass pill.
+- **AI Lyrics Translation**: Direct Gemini AI Studio & OpenAI-compatible translation with online model browser, search, API key test, and built-in Lyrics toolbar integration.
+- **Adaptive Chunked Streaming**: 1MB initial / 2MB steady-state HTTP range buffering for fast starts on remixes and long mixes while keeping AutoMix, Gapless, and USB Bit-Perfect intact.
+- **Liquid Glass iOS 26 & 90Hz/120Hz Tuning**: Dynamic cover-tinted Dock & Mini-Player, accent/radius/blur customization, non-overlapping trailing Mini-Player controls with haptics, 15Hz seekbar throttling, and Coil cache tuning.
 
 ---
 

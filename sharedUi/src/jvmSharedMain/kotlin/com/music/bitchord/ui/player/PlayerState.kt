@@ -349,6 +349,42 @@ internal class PlayerVolume(
     }
 }
 
+private const val SEEKBAR_UI_THROTTLE_MS = 66L
+
+/**
+ * Throttles seekbar recompositions to ~15Hz (~66ms) during normal playback so 90Hz/120Hz displays
+ * never waste CPU/GPU cycles recomposing the scrubber text/track every frame, while preserving
+ * 1:1 immediate tracking while dragging and keeping synced lyrics unthrottled.
+ */
+@Composable
+internal fun rememberThrottledSeekFraction(
+    scrub: PlayerScrub,
+    position: PlaybackPosition,
+    durationMs: Long,
+): () -> Float {
+    var sampledPosMs by remember(position) {
+        androidx.compose.runtime.mutableLongStateOf(position.positionMs)
+    }
+    LaunchedEffect(position, durationMs) {
+        var lastEmitAt = 0L
+        snapshotFlow { position.positionMs }
+            .collect { rawMs ->
+                val now = System.currentTimeMillis()
+                val elapsed = now - lastEmitAt
+                val jumped = abs(rawMs - sampledPosMs) > 900L || rawMs < sampledPosMs
+                if (lastEmitAt != 0L && !jumped && elapsed < SEEKBAR_UI_THROTTLE_MS) {
+                    delay(SEEKBAR_UI_THROTTLE_MS - elapsed)
+                }
+                sampledPosMs = position.positionMs
+                lastEmitAt = System.currentTimeMillis()
+            }
+    }
+    return {
+        val ms = if (scrub.scrubbing || scrub.pendingSeek != null) position.positionMs else sampledPosMs
+        scrub.shown(ms, durationMs)
+    }
+}
+
 @Composable
 internal fun rememberPlayerVolume(): PlayerVolume {
     val system = PlayerPlatform.host.volume

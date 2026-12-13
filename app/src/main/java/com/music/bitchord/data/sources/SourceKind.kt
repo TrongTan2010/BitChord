@@ -152,6 +152,26 @@ enum class SourceKind(
         canServeLossless = false,
         rank = 3,
     ),
+
+    SOUNDCLOUD(
+        label = "SoundCloud",
+        detail = "Tracks, remixes, mixes and charts from SoundCloud in MP3 / HLS Opus, falling back to YouTube Music if unavailable.",
+        labels = listOf("MP3 / HLS Opus", "Charts"),
+        needsServer = false,
+        canServeLossless = false,
+        worthPrefetching = false,
+        rank = 4,
+    ),
+
+    SPOTIFY(
+        label = "Spotify",
+        detail = "Browse your Spotify library and search catalogue using YouTube Music for audio playback.",
+        labels = listOf("Catalogue", "YT Playback"),
+        needsServer = false,
+        canServeLossless = false,
+        worthPrefetching = false,
+        rank = 5,
+    ),
     ;
 
     /** Whether this is a source the user configured, rather than one that ships. */

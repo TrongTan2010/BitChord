@@ -121,12 +121,18 @@ fun glassContentColor(): Color =
  * raised out of the bar, as on iOS, not sunk.
  */
 @Composable
-fun glassIndicatorColor(): Color =
-    if (MaterialTheme.colorScheme.surface.luminance() > 0.5f) {
+fun glassIndicatorColor(): Color {
+    val isLight = MaterialTheme.colorScheme.surface.luminance() > 0.5f
+    val dynamicTint = LocalDynamicGlassTint.current.value
+    if (dynamicTint != null) {
+        return dynamicTint.copy(alpha = if (isLight) 0.22f else 0.28f)
+    }
+    return if (isLight) {
         Color.White.copy(alpha = 0.5f)
     } else {
         Color.White.copy(alpha = DARK_INDICATOR_OPACITY)
     }
+}
 
 /** The selected tab's pill in dark theme, a step whiter than the bar. */
 private const val DARK_INDICATOR_OPACITY = 0.14f
@@ -145,12 +151,15 @@ fun Modifier.lightweightLiquidGlass(
     fallbackColor: Color,
 ): Modifier {
     val useGlass = LocalLiquidGlassEnabled.current && isGlassSupported()
-    val glassTint = if (MaterialTheme.colorScheme.surface.luminance() > 0.5f) {
-        Color(0xFFFAFAFA)
+    val isLight = MaterialTheme.colorScheme.surface.luminance() > 0.5f
+    val baseTint = if (isLight) Color(0xFFFAFAFA) else Color(0xFF121212)
+    val dynamicTint = LocalDynamicGlassTint.current.value
+    val glassTint = if (dynamicTint != null) {
+        androidx.compose.ui.graphics.lerp(baseTint, dynamicTint, if (isLight) 0.14f else 0.22f)
     } else {
-        Color(0xFF121212)
+        baseTint
     }
-    val shapeProvider = ShapeProvider { shape }
+    val shapeProvider = remember(shape) { ShapeProvider { shape } }
 
     return clip(shape)
         .background(
@@ -197,19 +206,6 @@ fun Modifier.liquidGlassRim(shape: CornerBasedShape): Modifier {
  * glass on light theme, dark on dark). Returns the receiver unchanged on devices
  * without RenderEffect support — callers should still gate on [isGlassSupported]
  * to fall back to the regular Haze treatment there.
- *
- * Under "reduce dynamic blur" the surface is filled solid instead, which is what
- * that setting promises everywhere else in the app. It is checked here rather
- * than at each call site so there is one answer to it: [MainActivity] also stops
- * recording the backdrop layer when it is on, and a surface that still tried to
- * sample would be sampling a layer nothing is drawing into.
- *
- * Under [AppSettings.glassPerformance] the lens goes and the blur frosts instead,
- * for phones that can't spare the refraction shader. The vibrancy, tint, rim and
- * shadow are the same either way.
- *
- * [shape] is restricted to [CornerBasedShape] because the backdrop's lens effect
- * throws for any other shape type.
  */
 @Composable
 fun Modifier.liquidGlass(
@@ -224,20 +220,24 @@ fun Modifier.liquidGlass(
             .border(GLASS_EDGE_WIDTH, GLASS_EDGE_COLOR, shape)
     }
     val glassPerformance by AppSettings.glassPerformance.collectAsStateWithLifecycle()
+    val blurIntensity by AppSettings.liquidGlassBlurIntensity.collectAsStateWithLifecycle()
+    val dynamicTintState = LocalDynamicGlassTint.current
     val backdrop = LocalAppBackdrop.current
     val exportedBackdrop = LocalGlassExport.current
     val density = LocalDensity.current
     val resolutionScale = if (glassPerformance) FROST_RESOLUTION_SCALE else GLASS_RESOLUTION_SCALE
-    val blurRadiusDp = if (glassPerformance) FROST_BLUR_RADIUS_DP else BLUR_RADIUS_DP
+    val blurRadiusDp = (if (glassPerformance) FROST_BLUR_RADIUS_DP else BLUR_RADIUS_DP) *
+        blurIntensity.coerceIn(0.5f, 1.5f)
     val blurPx = with(density) { blurRadiusDp.dp.toPx() } * resolutionScale
     val lensHeightPx = with(density) { (LENS_HEIGHT * LENS_MAX_DP).dp.toPx() } * resolutionScale
     val lensAmountPx = with(density) { (LENS_AMOUNT * LENS_MAX_DP).dp.toPx() } * resolutionScale
-    val themeTint = if (MaterialTheme.colorScheme.surface.luminance() > 0.5f) {
+    val isLight = MaterialTheme.colorScheme.surface.luminance() > 0.5f
+    val themeTint = if (isLight) {
         Color(0xFFFAFAFA)
     } else {
         Color(0xFF121212)
     }
-    val surfaceTintColor = surfaceTint ?: themeTint.copy(alpha = SURFACE_OPACITY)
+    val blendFraction = if (isLight) 0.16f else 0.24f
 
     return drawBackdrop(
         backdrop = backdrop,
@@ -255,9 +255,13 @@ fun Modifier.liquidGlass(
             }
         },
         highlight = { Highlight.Default },
-        shadow = { Shadow.Default },
+        shadow = if (glassPerformance) null else ({ Shadow.Default }),
         onDrawSurface = {
-            drawRect(color = surfaceTintColor, size = size)
+            val resolvedTint = surfaceTint ?: dynamicTintState.value?.let { accent ->
+                androidx.compose.ui.graphics.lerp(themeTint, accent, blendFraction)
+                    .copy(alpha = SURFACE_OPACITY)
+            } ?: themeTint.copy(alpha = SURFACE_OPACITY)
+            drawRect(color = resolvedTint, size = size)
         },
         exportedBackdrop = exportedBackdrop,
         backdropScale = resolutionScale,

@@ -199,34 +199,30 @@ object SourceResolver {
         trackId: String,
         target: TrackMatcher.Target,
         pickedMix: String? = null,
+    ): SourceStream? = resolveFromSources(
+        active = SourceRegistry.activeForPlayback(),
+        configId = configId,
+        trackId = trackId,
+        target = target,
+        request = requestForNow(),
+        pickedMix = pickedMix,
+    )
+
+    internal suspend fun resolveFromSources(
+        active: List<MusicSource>,
+        configId: String,
+        trackId: String,
+        target: TrackMatcher.Target,
+        request: StreamRequest,
+        pickedMix: String? = null,
     ): SourceStream? {
-        val request = requestForNow()
-        val active = SourceRegistry.activeForPlayback()
-        // A pin identifies where the row originally came from; it does not
-        // override the source switch. Looking the instance up directly used to
-        // reopen disabled JioSaavn/addon tracks already sitting in the queue.
-        // Resolve the pin only from the enabled list so Off means off for both
-        // newly matched tracks and source-backed rows queued earlier.
         val pinned = active.firstOrNull { it.configId == configId }
 
-        // The upgrade path: with lossless asked for and the pinned source
-        // unable to serve it, anything ranked above it that can is worth
-        // asking first. This is the whole reason the list is ordered — it is
-        // what makes "my own FLAC of this, if I have one, else stream it"
-        // expressible.
-        // A row picked by hand is not up for substitution — see [MIX_PARAM].
         val picked = pickedMix != null && pinned is AddonSource
         if (!picked && request is StreamRequest.Lossless && pinned?.kind?.canServeLossless != true) {
             for (source in rankedAbove(configId, active)) {
                 if (!source.kind.canServeLossless) continue
                 val upgraded = matchAndStream(source, target, request) ?: continue
-                // Only a genuinely lossless answer is an upgrade. A source that
-                // *can* serve lossless but settled for a transcode of this
-                // particular track has not beaten the pinned source at anything
-                // — and returning its settle-for here jumped ahead of the
-                // track's own source, which is the one the user picked and may
-                // well hold something better. It falls through to the pinned
-                // source instead, and to [bestAcross] below if that fails.
                 if (upgraded.format.isLossless != true) continue
                 TrackLog.d(TAG, "lossless upgrade: '${target.title}' served by ${source.displayName}")
                 return upgraded
@@ -244,16 +240,34 @@ object SourceResolver {
                 ?.let { return it.copy(sourceConfigId = pinned.configId) }
         }
 
-        // Last resort. A track whose own source is down is still a track the
-        // user asked for, and another source having it is not unlikely — this
-        // is the difference between a dead server skipping the queue forward
-        // and a dead server being invisible.
-        //
-        // Not YouTube, though, for a row picked from the Addons search: its
-        // Opus is a lesser copy of a different upload, and the listener chose
-        // this addon's precisely to not be hearing it — see [MIX_PARAM].
+        if (pickedMix != null) {
+            val fallbacks = active.filterNot {
+                it.configId == configId ||
+                    it.kind == SourceKind.YOUTUBE ||
+                    it.kind == SourceKind.SOUNDCLOUD ||
+                    it.kind == SourceKind.SPOTIFY
+            }
+            val (fallbackSource, stream) = bestAcross(fallbacks, target, request) ?: return null
+            TrackLog.d(TAG, "fallback: '${target.title}' served by ${fallbackSource.displayName}")
+            return stream
+        }
+
+        // SoundCloud / Spotify failures or unstreamable tracks prioritize YouTube Music fallback.
+        if (pinned?.kind == SourceKind.SOUNDCLOUD ||
+            pinned?.kind == SourceKind.SPOTIFY ||
+            configId.contains("soundcloud", ignoreCase = true) ||
+            configId.contains("spotify", ignoreCase = true)
+        ) {
+            val youtube = active.firstOrNull { it.kind == SourceKind.YOUTUBE }
+            if (youtube != null) {
+                youtubeFallbackFrom(youtube, target)?.let { return it }
+            }
+        }
+
         val fallbacks = active.filterNot {
-            it.configId == configId || (pickedMix != null && it.kind == SourceKind.YOUTUBE)
+            it.configId == configId ||
+                it.kind == SourceKind.SOUNDCLOUD ||
+                it.kind == SourceKind.SPOTIFY
         }
         val (fallbackSource, stream) = bestAcross(fallbacks, target, request) ?: return null
         TrackLog.d(TAG, "fallback: '${target.title}' served by ${fallbackSource.displayName}")
@@ -408,14 +422,28 @@ object SourceResolver {
         val youtube = SourceRegistry.activeForPlayback()
             .firstOrNull { it.kind == SourceKind.YOUTUBE }
             ?: return null
-        return matchAndStream(
+        return youtubeFallbackFrom(youtube, target)
+    }
+
+    internal suspend fun youtubeFallbackFrom(
+        youtube: MusicSource,
+        target: TrackMatcher.Target,
+    ): SourceStream? {
+        if (target.title.isBlank() || target.isVideo) return null
+        return (matchAndStream(
             source = youtube,
             target = target,
             request = StreamRequest.Best,
             strictLength = target.durationSec != null,
-            requireSharedArtist = true,
-        )?.also {
-            TrackLog.d(TAG, "YouTube fallback matched '${target.title}' after its higher-quality source failed")
+            requireSharedArtist = target.artist.isNotBlank(),
+        ) ?: matchAndStream(
+            source = youtube,
+            target = target,
+            request = StreamRequest.Best,
+            strictLength = false,
+            requireSharedArtist = false,
+        ))?.also {
+            TrackLog.d(TAG, "YouTube fallback matched '${target.title}' via ${youtube.displayName}")
         }
     }
 

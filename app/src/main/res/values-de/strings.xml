@@ -1619,4 +1619,29 @@
     <string name="replay_year_summary_minutes">Gehörte Minuten</string>
     <string name="replay_year_mute">Story stummschalten</string>
     <string name="replay_year_unmute">Story-Ton einschalten</string>
+
+    <string name="soundcloud_sign_in">Bei SoundCloud anmelden</string>
+    <string name="soundcloud_connect_subtitle">Melde dich an, um Likes und Playlists zu synchronisieren, oder streame Tracks direkt ohne Anmeldung.</string>
+    <string name="soundcloud_disconnect">Trennen</string>
+    <string name="soundcloud_use_oauth_token">OAuth-Token verwenden</string>
+    <string name="soundcloud_oauth_hint">oauth_token-Wert von soundcloud.com einfügen</string>
+    <string name="spotify_search_sign_in">Verbinde dein Spotify-Konto (sp_dc) in den Einstellungen, um Spotify zu durchsuchen und zu laden.</string>
+    <string name="ai_lyrics_settings_title">KI-Songtextübersetzung</string>
+    <string name="ai_lyrics_settings_subtitle">Gemini AI Studio oder OpenAI-kompatible Modelle für Songtextübersetzungen konfigurieren</string>
+    <string name="ai_lyrics_provider">KI-Anbieter</string>
+    <string name="ai_lyrics_api_key">API-Schlüssel</string>
+    <string name="ai_lyrics_base_url">Endpunkt-URL</string>
+    <string name="ai_lyrics_model">Modell</string>
+    <string name="ai_lyrics_test_key">Schlüssel testen</string>
+    <string name="ai_lyrics_fetch_models">Modelle abrufen</string>
+    <string name="ai_lyrics_search_models">Modelle suchen</string>
+    <string name="liquid_glass_dynamic_tint">Dynamische Cover-Glastönung</string>
+    <string name="liquid_glass_dynamic_tint_subtitle">Liquid-Glass-Flächen sanft im Farbton des aktuellen Albumcovers einfärben</string>
+    <string name="liquid_glass_accent">Glas-Akzenttönung</string>
+    <string name="liquid_glass_corner_radius">Glas-Eckenradius</string>
+    <string name="liquid_glass_blur_intensity">Glas-Unschärfeintensität</string>
+    <string name="mini_player_buttons">Mini-Player-Schaltflächen</string>
+    <string name="mini_player_show_previous">Zurück-Schaltfläche anzeigen</string>
+    <string name="mini_player_show_like">Gefällt-mir-Schaltfläche anzeigen</string>
+    <string name="mini_player_show_next">Weiter-Schaltfläche anzeigen</string>
 </resources>

@@ -93,6 +93,8 @@ fun ThinSlider(
      * unplayed bar so the mix is visible before it arrives.
      */
     transitionWindow: ClosedFloatingPointRange<Float>? = null,
+    bestPartWindow: ClosedFloatingPointRange<Float>? = null,
+    bestPartColor: Color = Color(0xFFFFD54F),
     idleHeight: Dp = 7.dp,
     activeHeight: Dp = 12.dp,
     activeColor: Color = Color.White.copy(alpha = 0.92f),
@@ -114,12 +116,6 @@ fun ThinSlider(
         ),
         label = "sliderHeight",
     )
-    // The sheen gets a minimum beat even when the switch resolves instantly —
-    // a cached offset can land in a few hundred milliseconds — so its entry,
-    // its sweep and its hand-over to the progress bar always play out as one
-    // continuous morph, whenever the wait happened to start and stop. A flip
-    // back to loading during the hold cancels it and the sheen simply stays,
-    // so rapid toggling never blinks the bar out mid-morph.
     var shownLoading by remember { mutableStateOf(loading) }
     var sheenStart by remember { mutableStateOf(System.nanoTime()) }
     LaunchedEffect(loading) {
@@ -132,12 +128,7 @@ fun ThinSlider(
             shownLoading = false
         }
     }
-    // Both operations let the sheen claim the bar. A version switch is latched for a minimum
-    // beat; a version swap's crossfade follows the audio engine and fades when it finishes.
-    // An Automix blend has its own treatment — the beat pulse — and keeps the fill.
     val sheenVisible = shownLoading || (mixing && mixPulse?.active != true)
-    // The window fades in when it is first known and out when it goes, and
-    // the last one is kept drawn for the fade-out rather than vanishing.
     var shownWindow by remember { mutableStateOf(transitionWindow) }
     LaunchedEffect(transitionWindow) {
         if (transitionWindow != null) shownWindow = transitionWindow
@@ -147,20 +138,30 @@ fun ThinSlider(
         animationSpec = tween(durationMillis = WINDOW_FADE_MS, easing = FastOutSlowInEasing),
         label = "transitionWindowAlpha",
     )
+    var shownBestPart by remember { mutableStateOf(bestPartWindow) }
+    LaunchedEffect(bestPartWindow) {
+        if (bestPartWindow != null) shownBestPart = bestPartWindow
+    }
+    val bestPartAlpha by animateFloatAsState(
+        targetValue = if (bestPartWindow != null) 1f else 0f,
+        animationSpec = tween(durationMillis = WINDOW_FADE_MS, easing = FastOutSlowInEasing),
+        label = "bestPartWindowAlpha",
+    )
     val fillFactor by animateFloatAsState(
         targetValue = if (sheenVisible) 0f else 1f,
         animationSpec = tween(durationMillis = MORPH_MS, easing = FastOutSlowInEasing),
         label = "fillFactor",
     )
 
+    // Pre-remembered transition color stops array to avoid per-frame allocations at 90Hz/120Hz.
+    val transitionStops = remember {
+        Array((WINDOW_FEATHER_STEPS + 1) * 2) { 0f to Color.Transparent }
+    }
+
     Box(
         modifier = modifier
             .fillMaxWidth()
-            // Generous invisible touch target — the visible bar is only ~7dp.
             .height(activeHeight + 22.dp)
-            // One gesture loop for both taps and drags. Two separate detectors
-            // — a drag one plus a tap one — meant taps never landed: the drag
-            // detector took the pointer and a tap has no drag to report.
             .pointerInput(Unit) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
@@ -194,15 +195,6 @@ fun ThinSlider(
         ) {
             val radius = CornerRadius(size.height / 2f)
             drawRoundRect(color = inactiveColor, cornerRadius = radius)
-            // Between the two track colours, and drawn *under* the played fill:
-            // once the playhead reaches the window the transition is no longer
-            // upcoming, and the ordinary progress colour taking it over is what
-            // says so.
-            //
-            // Feathered at both ends rather than drawn as a capsule of its own:
-            // a blend has no hard edge in time, so the marker shouldn't either.
-            // It is painted across the bar's own capsule, so its ends dissolve
-            // into the track instead of sitting on it as a second pill.
             shownWindow?.takeIf { windowAlpha > 0f }?.let { window ->
                 val from = size.width * window.start.coerceIn(0f, 1f)
                 val to = size.width * window.endInclusive.coerceIn(0f, 1f)
@@ -213,18 +205,18 @@ fun ThinSlider(
                         .coerceAtMost(span / 2f)
                     val f = feather / span
                     val full = markerColor.alpha * windowAlpha
-                    // Smoothstep down each feather: no slope break where the
-                    // ramp meets the flat middle, so there is no line for the
-                    // eye to catch at either end.
-                    val ramp = (0..WINDOW_FEATHER_STEPS).map { step ->
+                    val n = WINDOW_FEATHER_STEPS + 1
+                    for (step in 0..WINDOW_FEATHER_STEPS) {
                         val t = step / WINDOW_FEATHER_STEPS.toFloat()
-                        t to markerColor.copy(alpha = full * t * t * (3f - 2f * t))
+                        val c = markerColor.copy(alpha = full * t * t * (3f - 2f * t))
+                        transitionStops[step] = (f * t) to c
+                        transitionStops[n + step] = (1f - f * (1f - t)) to markerColor.copy(
+                            alpha = full * (1f - t) * (1f - t) * (3f - 2f * (1f - t)),
+                        )
                     }
-                    val stops = ramp.map { (t, c) -> f * t to c } +
-                        ramp.reversed().map { (t, c) -> 1f - f * t to c }
                     drawRoundRect(
                         brush = Brush.horizontalGradient(
-                            colorStops = stops.toTypedArray(),
+                            colorStops = transitionStops,
                             startX = from,
                             endX = to,
                         ),
@@ -233,19 +225,32 @@ fun ThinSlider(
                     )
                 }
             }
-            // While a blend runs the whole bar is the fill, outgoing song and
-            // incoming alike, and it is the fill's opacity that carries the mix:
-            // brightest on each beat, easing down between them over the unplayed
-            // track colour. A drag in progress always shows the finger.
+            // Best-Part range highlight & start indicator marker drawn under active fill.
+            shownBestPart?.takeIf { bestPartAlpha > 0f }?.let { bp ->
+                val bpStart = (size.width * bp.start.coerceIn(0f, 1f))
+                val bpEnd = (size.width * bp.endInclusive.coerceIn(0f, 1f))
+                val bpSpan = (bpEnd - bpStart).coerceAtLeast(size.height)
+                if (bpEnd > bpStart) {
+                    drawRoundRect(
+                        color = bestPartColor.copy(alpha = 0.42f * bestPartAlpha),
+                        topLeft = androidx.compose.ui.geometry.Offset(bpStart, 0f),
+                        size = Size(bpSpan.coerceAtMost(size.width - bpStart), size.height),
+                        cornerRadius = radius,
+                    )
+                }
+                val dotRadius = (size.height * 0.56f).coerceAtLeast(3f)
+                drawCircle(
+                    color = bestPartColor.copy(alpha = 0.95f * bestPartAlpha),
+                    radius = dotRadius,
+                    center = androidx.compose.ui.geometry.Offset(
+                        x = bpStart.coerceIn(dotRadius, (size.width - dotRadius).coerceAtLeast(dotRadius)),
+                        y = size.height / 2f,
+                    ),
+                )
+            }
             val cover = if (dragging) 0f else mixPulse?.cover ?: 0f
             val base = value.coerceIn(0f, 1f)
             val fraction = base + (1f - base) * cover
-            // Scaled by [fillFactor]: retracted to nothing while the sheen
-            // runs (two white signals on one bar would read as progress
-            // fighting the wait) and slid back in when the switch lands. The
-            // capsule's minimum width rides the same factor, so the nub at
-            // zero progress retires with the fill instead of sitting as a
-            // dot under the sheen.
             val filled = size.width * fraction * fillFactor
             if (filled > 0f) {
                 val alpha = if (dragging) activeColor.alpha else mixPulse?.alpha(activeColor.alpha) ?: activeColor.alpha

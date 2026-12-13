@@ -1563,4 +1563,29 @@
     <string name="replay_year_summary_minutes">Minuti ascoltati</string>
     <string name="replay_year_mute">Disattiva l’audio della storia</string>
     <string name="replay_year_unmute">Riattiva l’audio della storia</string>
+
+    <string name="soundcloud_sign_in">Accedi a SoundCloud</string>
+    <string name="soundcloud_connect_subtitle">Accedi per sincronizzare Mi piace e playlist, oppure ascolta in streaming senza accedere.</string>
+    <string name="soundcloud_disconnect">Disconnetti</string>
+    <string name="soundcloud_use_oauth_token">Usa token OAuth</string>
+    <string name="soundcloud_oauth_hint">Incolla il valore oauth_token da soundcloud.com</string>
+    <string name="spotify_search_sign_in">Collega il tuo account Spotify (sp_dc) nelle Impostazioni per cercare e caricare la libreria.</string>
+    <string name="ai_lyrics_settings_title">Traduzione testi con IA</string>
+    <string name="ai_lyrics_settings_subtitle">Configura Gemini AI Studio o modelli compatibili OpenAI per tradurre i testi</string>
+    <string name="ai_lyrics_provider">Fornitore IA</string>
+    <string name="ai_lyrics_api_key">Chiave API</string>
+    <string name="ai_lyrics_base_url">URL endpoint</string>
+    <string name="ai_lyrics_model">Modello</string>
+    <string name="ai_lyrics_test_key">Verifica chiave</string>
+    <string name="ai_lyrics_fetch_models">Carica modelli</string>
+    <string name="ai_lyrics_search_models">Cerca modelli</string>
+    <string name="liquid_glass_dynamic_tint">Tinta vetro dinamica da copertina</string>
+    <string name="liquid_glass_dynamic_tint_subtitle">Colora dolcemente le superfici Liquid Glass con la copertina in riproduzione</string>
+    <string name="liquid_glass_accent">Colore accento vetro</string>
+    <string name="liquid_glass_corner_radius">Raggio angoli vetro</string>
+    <string name="liquid_glass_blur_intensity">Intensità sfocatura vetro</string>
+    <string name="mini_player_buttons">Pulsanti mini-player</string>
+    <string name="mini_player_show_previous">Mostra pulsante Precedente</string>
+    <string name="mini_player_show_like">Mostra pulsante Mi piace</string>
+    <string name="mini_player_show_next">Mostra pulsante Successivo</string>
 </resources>

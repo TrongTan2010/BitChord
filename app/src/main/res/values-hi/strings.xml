@@ -1619,4 +1619,29 @@
     <string name="replay_year_summary_minutes">सुने गए मिनट</string>
     <string name="replay_year_mute">स्टोरी म्यूट करें</string>
     <string name="replay_year_unmute">स्टोरी अनम्यूट करें</string>
+
+    <string name="soundcloud_sign_in">SoundCloud से साइन इन करें</string>
+    <string name="soundcloud_connect_subtitle">अपने लाइक और प्लेलिस्ट सिंक करने के लिए साइन इन करें, या बिना साइन इन किए सीधे ट्रैक स्ट्रीम करें।</string>
+    <string name="soundcloud_disconnect">डिस्कनेक्ट करें</string>
+    <string name="soundcloud_use_oauth_token">OAuth टोकन उपयोग करें</string>
+    <string name="soundcloud_oauth_hint">soundcloud.com से oauth_token मान पेस्ट करें</string>
+    <string name="spotify_search_sign_in">Spotify लाइब्रेरी खोजने और लोड करने के लिए सेटिंग्स में अपना Spotify खाता (sp_dc) कनेक्ट करें।</string>
+    <string name="ai_lyrics_settings_title">AI लिरिक्स अनुवाद</string>
+    <string name="ai_lyrics_settings_subtitle">बोल अनुवाद के लिए Gemini AI Studio या OpenAI-संगत मॉडल कॉन्फ़िगर करें</string>
+    <string name="ai_lyrics_provider">AI प्रदाता</string>
+    <string name="ai_lyrics_api_key">API कुंजी</string>
+    <string name="ai_lyrics_base_url">एंडपॉइंट URL</string>
+    <string name="ai_lyrics_model">मॉडल</string>
+    <string name="ai_lyrics_test_key">कुंजी जांचें</string>
+    <string name="ai_lyrics_fetch_models">मॉडल लाएं</string>
+    <string name="ai_lyrics_search_models">मॉडल खोजें</string>
+    <string name="liquid_glass_dynamic_tint">डायनामिक आर्टवर्क ग्लास टिंट</string>
+    <string name="liquid_glass_dynamic_tint_subtitle">चल रहे एल्बम कवर के अनुसार Liquid Glass सतहों को सहजता से रंगें</string>
+    <string name="liquid_glass_accent">ग्लास एक्सेंट टिंट</string>
+    <string name="liquid_glass_corner_radius">ग्लास कॉर्नर रेडियस</string>
+    <string name="liquid_glass_blur_intensity">ग्लास ब्लर तीव्रता</string>
+    <string name="mini_player_buttons">मिनी-प्लेयर बटन</string>
+    <string name="mini_player_show_previous">पिछला बटन दिखाएं</string>
+    <string name="mini_player_show_like">लाइक बटन दिखाएं</string>
+    <string name="mini_player_show_next">अगला बटन दिखाएं</string>
 </resources>

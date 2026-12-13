@@ -250,6 +250,95 @@ object BestPart {
         return BestPartStart(fallbackMs(durationMs), BestPartStart.Source.FALLBACK)
     }
 
+    /**
+     * Exact [startMs..endMs] range of the most replayed section on YouTube's heatmap,
+     * clamped to 10s..45s so the seekbar indicator stays informative without swallowing the track.
+     */
+    fun peakWindow(heat: Heatmap, durationMs: Long = 0): Pair<Long, Long>? {
+        val startMs = peakMs(heat, durationMs) ?: return null
+        val total = durationMs.takeIf { it > 0 } ?: heat.durationMs
+        if (total < MIN_SONG_MS) return null
+        val seg = heat.segmentMs.coerceAtLeast(1L)
+        val n = heat.intensity.size
+        val half = (SMOOTH_HALF_MS / seg).roundToInt().coerceAtLeast(1)
+        val smooth = FloatArray(n) { i ->
+            var sum = 0f
+            var count = 0
+            for (j in (i - half).coerceAtLeast(0)..(i + half).coerceAtMost(n - 1)) {
+                sum += heat.intensity[j]
+                count++
+            }
+            sum / count
+        }
+        val wide = (TREND_HALF_MS / seg).roundToInt().coerceAtLeast(3)
+        val trend = FloatArray(n) { i ->
+            val from = (i - wide).coerceAtLeast(1)
+            val to = (i + wide).coerceAtMost(n - 1)
+            val window = (from..to).map { smooth[it] }.sorted()
+            window[window.size / 2]
+        }
+        fun rise(i: Int) = smooth[i] / trend[i].coerceAtLeast(TREND_FLOOR) - 1f
+        val head = maxOf(SKIP_HEAD_MS, 2 * seg)
+        val candidates = (0 until n).filter { i -> i * seg >= head && i * seg <= total - SKIP_TAIL_MS }
+        val peakIdx = candidates.maxByOrNull { rise(it) } ?: return null
+        val floor = rise(peakIdx) * 0.5f
+        var endIdx = peakIdx
+        while (endIdx + 1 in 0 until n && rise(endIdx + 1) >= floor && (endIdx + 1) * seg - startMs <= 45_000L) {
+            endIdx++
+        }
+        val rawEnd = (endIdx + 1) * seg
+        val boundedEnd = rawEnd
+            .coerceAtLeast((startMs + 12_000L).coerceAtMost(total))
+            .coerceAtMost((startMs + 45_000L).coerceAtMost(total))
+        return if (boundedEnd > startMs) startMs to boundedEnd else null
+    }
+
+    /**
+     * Exact [startMs..endMs] range of the first repeated chorus block in synced [lines].
+     */
+    fun chorusWindow(lines: List<LyricLine>, durationMs: Long): Pair<Long, Long>? {
+        val startMs = chorusMs(lines, durationMs) ?: return null
+        val timed = lines.filter { it.timeMs >= 0 && !it.isGap && it.text.isNotBlank() }
+        if (timed.size < 4) return null
+        val startIdx = timed.indexOfFirst { it.timeMs >= startMs }.coerceAtLeast(0)
+        val keys = timed.map { normalize(it.text) }
+        val counts = keys.filter { it.length >= 4 }.groupingBy { it }.eachCount()
+        var endIdx = startIdx
+        while (endIdx + 1 < timed.size && (endIdx - startIdx) < 8) {
+            val nextCount = counts[keys[endIdx + 1]] ?: 0
+            if (nextCount < 2) break
+            endIdx++
+        }
+        val nextLineMs = timed.getOrNull(endIdx + 1)?.timeMs ?: (timed[endIdx].timeMs + 6_000L)
+        val maxDuration = if (durationMs > 0) durationMs else Long.MAX_VALUE
+        val endMs = nextLineMs
+            .coerceAtLeast(startMs + 12_000L)
+            .coerceAtMost(startMs + 45_000L)
+            .coerceAtMost(maxDuration)
+        return if (endMs > startMs) startMs to endMs else null
+    }
+
+    /**
+     * Best-part window `[startMs..endMs]` from YouTube heatmap first, falling back to
+     * synced chorus analysis. Returns null when neither signal is present (never draws a guess marker).
+     */
+    fun pickWindow(heat: Heatmap?, lines: List<LyricLine>, durationMs: Long): Pair<Long, Long>? {
+        val lineStarts = lines.filter { it.timeMs >= 0 && !it.isGap }.map { it.timeMs }
+        heat?.let { peakWindow(it, durationMs) }?.let { (rawStart, rawEnd) ->
+            val snappedStart = snap(rawStart, lineStarts)
+            val end = rawEnd.coerceAtLeast(snappedStart + 10_000L)
+                .let { if (durationMs > 0) it.coerceAtMost(durationMs) else it }
+            return snappedStart to end
+        }
+        chorusWindow(lines, durationMs)?.let { (rawStart, rawEnd) ->
+            val snappedStart = snap(rawStart, lineStarts)
+            val end = rawEnd.coerceAtLeast(snappedStart + 10_000L)
+                .let { if (durationMs > 0) it.coerceAtMost(durationMs) else it }
+            return snappedStart to end
+        }
+        return null
+    }
+
     private fun normalize(text: String) = text.lowercase().filter { it.isLetterOrDigit() }
 
     // ── JSON ────────────────────────────────────────────────────────────────

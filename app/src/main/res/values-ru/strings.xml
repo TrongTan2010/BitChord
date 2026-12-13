@@ -1663,4 +1663,29 @@
     <string name="replay_year_summary_minutes">Минут прослушано</string>
     <string name="replay_year_mute">Выключить звук истории</string>
     <string name="replay_year_unmute">Включить звук истории</string>
+
+    <string name="soundcloud_sign_in">Войти в SoundCloud</string>
+    <string name="soundcloud_connect_subtitle">Войдите, чтобы синхронизировать лайки и плейлисты, или слушайте напрямую без входа.</string>
+    <string name="soundcloud_disconnect">Отключить</string>
+    <string name="soundcloud_use_oauth_token">Использовать OAuth-токен</string>
+    <string name="soundcloud_oauth_hint">Вставьте значение oauth_token с soundcloud.com</string>
+    <string name="spotify_search_sign_in">Подключите аккаунт Spotify (sp_dc) в Настройках для поиска и загрузки медиатеки Spotify.</string>
+    <string name="ai_lyrics_settings_title">ИИ-перевод текстов</string>
+    <string name="ai_lyrics_settings_subtitle">Настройте Gemini AI Studio или совместимые с OpenAI модели для перевода текстов</string>
+    <string name="ai_lyrics_provider">Провайдер ИИ</string>
+    <string name="ai_lyrics_api_key">API-ключ</string>
+    <string name="ai_lyrics_base_url">URL-адрес эндпоинта</string>
+    <string name="ai_lyrics_model">Модель</string>
+    <string name="ai_lyrics_test_key">Проверить ключ</string>
+    <string name="ai_lyrics_fetch_models">Загрузить модели</string>
+    <string name="ai_lyrics_search_models">Поиск моделей</string>
+    <string name="liquid_glass_dynamic_tint">Динамический оттенок стекла</string>
+    <string name="liquid_glass_dynamic_tint_subtitle">Плавно окрашивать поверхности Liquid Glass в цвета обложки текущего трека</string>
+    <string name="liquid_glass_accent">Акцентный цвет стекла</string>
+    <string name="liquid_glass_corner_radius">Скругление углов стекла</string>
+    <string name="liquid_glass_blur_intensity">Сила размытия стекла</string>
+    <string name="mini_player_buttons">Кнопки мини-плеера</string>
+    <string name="mini_player_show_previous">Показывать кнопку «Назад»</string>
+    <string name="mini_player_show_like">Показывать кнопку «Нравится»</string>
+    <string name="mini_player_show_next">Показывать кнопку «Далее»</string>
 </resources>

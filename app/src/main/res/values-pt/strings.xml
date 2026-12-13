@@ -1629,4 +1629,29 @@
     <string name="replay_year_summary_minutes">Minutos ouvidos</string>
     <string name="replay_year_mute">Silenciar a história</string>
     <string name="replay_year_unmute">Ativar o som da história</string>
+
+    <string name="soundcloud_sign_in">Entrar com SoundCloud</string>
+    <string name="soundcloud_connect_subtitle">Entre para sincronizar curtidas e playlists ou reproduza diretamente sem login.</string>
+    <string name="soundcloud_disconnect">Desconectar</string>
+    <string name="soundcloud_use_oauth_token">Usar token OAuth</string>
+    <string name="soundcloud_oauth_hint">Cole o valor oauth_token de soundcloud.com</string>
+    <string name="spotify_search_sign_in">Conecte sua conta Spotify (sp_dc) nas Configurações para pesquisar e carregar sua biblioteca.</string>
+    <string name="ai_lyrics_settings_title">Tradução de letras por IA</string>
+    <string name="ai_lyrics_settings_subtitle">Configure Gemini AI Studio ou modelos compatíveis com OpenAI para traduzir letras</string>
+    <string name="ai_lyrics_provider">Provedor de IA</string>
+    <string name="ai_lyrics_api_key">Chave de API</string>
+    <string name="ai_lyrics_base_url">URL do endpoint</string>
+    <string name="ai_lyrics_model">Modelo</string>
+    <string name="ai_lyrics_test_key">Testar chave</string>
+    <string name="ai_lyrics_fetch_models">Buscar modelos</string>
+    <string name="ai_lyrics_search_models">Pesquisar modelos</string>
+    <string name="liquid_glass_dynamic_tint">Cor dinâmica de vidro da capa</string>
+    <string name="liquid_glass_dynamic_tint_subtitle">Tinja suavemente o Liquid Glass com as cores da capa do álbum em reprodução</string>
+    <string name="liquid_glass_accent">Cor de destaque do vidro</string>
+    <string name="liquid_glass_corner_radius">Raio dos cantos do vidro</string>
+    <string name="liquid_glass_blur_intensity">Intensidade do desfoque</string>
+    <string name="mini_player_buttons">Botões do mini reprodutor</string>
+    <string name="mini_player_show_previous">Mostrar botão Anterior</string>
+    <string name="mini_player_show_like">Mostrar botão Curtir</string>
+    <string name="mini_player_show_next">Mostrar botão Próximo</string>
 </resources>

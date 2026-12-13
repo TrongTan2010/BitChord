@@ -40,6 +40,11 @@ data class SpotifyTrack(
     val imageUrl: String?,
 )
 
+class SpotifyApiException(
+    val statusCode: Int,
+    override val message: String,
+) : IllegalStateException(message)
+
 object SpotifyLibrary {
     /** The web player's bearer, and its client token when there is one. */
     class Tokens(val bearer: String, val clientToken: String?)
@@ -55,6 +60,19 @@ object SpotifyLibrary {
     /** Installed by each application at start-up; until then every call fails as signed out. */
     @Volatile
     var auth: Auth? = null
+
+    /** Invoked once when an API request receives HTTP 401 so cached tokens can be invalidated. */
+    @Volatile
+    var onUnauthorized: (suspend () -> Unit)? = null
+
+    @Volatile
+    internal var httpClientProvider: () -> okhttp3.OkHttpClient = { Http.client }
+
+    @Volatile
+    internal var gqlEndpoint: String = "https://api-partner.spotify.com/pathfinder/v2/query"
+
+    @Volatile
+    internal var restEndpoint: String = "https://api.spotify.com/v1"
 
     private const val GQL = "https://api-partner.spotify.com/pathfinder/v2/query"
     private const val LIBRARY = "973e511ca44261fda7eebac8b653155e7caee3675abb4fb110cc1b8c78b091c3"
@@ -73,11 +91,10 @@ object SpotifyLibrary {
 
     /** Every playlist in the library, however many pages it takes. */
     suspend fun playlists(): List<SpotifyPlaylist> = withContext(Dispatchers.IO) {
-        val headers = authHeaders()
         val collected = mutableListOf<SpotifyPlaylist>()
         var offset = 0
         while (true) {
-            val (items, total, raw) = playlistPage(headers, offset)
+            val (items, total, raw) = withAuthRetry { headers -> playlistPage(headers, offset) }
             collected += items
             offset += raw
             if (raw == 0 || offset >= total) break
@@ -96,14 +113,15 @@ object SpotifyLibrary {
         playlistId: String,
         onPage: (List<SpotifyTrack>) -> Unit = {},
     ): List<SpotifyTrack> = withContext(Dispatchers.IO) {
-        val headers = authHeaders()
         val collected = mutableListOf<SpotifyTrack>()
         var offset = 0
         while (true) {
-            val (items, total, raw) = if (playlistId == LIKED_ID) {
-                likedPage(headers, offset)
-            } else {
-                trackPage(headers, playlistId, offset)
+            val (items, total, raw) = withAuthRetry { headers ->
+                if (playlistId == LIKED_ID) {
+                    likedPage(headers, offset)
+                } else {
+                    trackPage(headers, playlistId, offset)
+                }
             }
             collected += items
             offset += raw
@@ -111,6 +129,74 @@ object SpotifyLibrary {
             if (raw == 0 || offset >= total) break
         }
         collected
+    }
+
+    suspend fun searchTracks(query: String, limit: Int = 25): List<SpotifyTrack> = withContext(Dispatchers.IO) {
+        val clean = query.trim()
+        if (clean.isEmpty()) return@withContext emptyList()
+        val encoded = java.net.URLEncoder.encode(clean, "UTF-8")
+        val safeLimit = limit.coerceIn(1, 50)
+        withAuthRetry { headers ->
+            val root = restGet("$restEndpoint/search?q=$encoded&type=track&limit=$safeLimit", headers)
+            parseRestSearchTracks(root)
+        }
+    }
+
+    suspend fun trackDetails(trackId: String): SpotifyTrack? = withContext(Dispatchers.IO) {
+        val cleanId = trackId.trim()
+        if (cleanId.isEmpty()) return@withContext null
+        withAuthRetry { headers ->
+            val root = restGet("$restEndpoint/tracks/$cleanId", headers)
+            parseRestTrack(root)
+        }
+    }
+
+    suspend fun homeShelves(
+        trackKeyFactory: (String) -> String,
+    ): List<com.music.bitchord.data.model.HomeShelf> = withContext(Dispatchers.IO) {
+        val playlists = playlists()
+        val playlistShelf = playlists.map { pl ->
+            com.music.bitchord.data.model.ShelfItem(
+                title = pl.name,
+                subtitle = pl.owner ?: "Spotify",
+                thumbnailUrl = pl.imageUrl,
+                videoId = null,
+                browseId = SPOTIFY_PAGE_PREFIX + pl.id,
+            )
+        }.let { items ->
+            com.music.bitchord.data.model.HomeShelf(title = "Your Spotify Playlists", items = items)
+        }
+
+        val likedPreview = runCatching {
+            withAuthRetry { headers -> likedPage(headers, 0).first.take(25) }
+        }.getOrDefault(emptyList())
+
+        val likedShelf = if (likedPreview.isNotEmpty()) {
+            com.music.bitchord.data.model.HomeShelf(
+                title = "Liked Songs on Spotify",
+                items = likedPreview.map { track -> track.toShelfItem(trackKeyFactory) },
+            )
+        } else {
+            null
+        }
+
+        val recentTracks = runCatching {
+            withAuthRetry { headers ->
+                val root = restGet("$restEndpoint/me/player/recently-played?limit=20", headers)
+                parseRecentlyPlayedTracks(root)
+            }
+        }.getOrDefault(emptyList())
+
+        val recentShelf = if (recentTracks.isNotEmpty()) {
+            com.music.bitchord.data.model.HomeShelf(
+                title = "Recently Played on Spotify",
+                items = recentTracks.map { track -> track.toShelfItem(trackKeyFactory) },
+            )
+        } else {
+            null
+        }
+
+        listOfNotNull(recentShelf, likedShelf, playlistShelf).filter { it.items.isNotEmpty() }
     }
 
     private fun playlistPage(headers: Map<String, String>, offset: Int): Triple<List<SpotifyPlaylist>, Int, Int> {
@@ -161,7 +247,7 @@ object SpotifyLibrary {
             put("limit", 1)
             put("enableWatchFeedEntrypoint", false)
         }
-        val root = gql("fetchPlaylist", PLAYLIST, variables, authHeaders())
+        val root = withAuthRetry { headers -> gql("fetchPlaylist", PLAYLIST, variables, headers) }
         largestSource(root.obj("data")?.obj("playlistV2")?.obj("images"))
     }
 
@@ -173,9 +259,21 @@ object SpotifyLibrary {
         return parseLikedPage(gql("fetchLibraryTracks", LIKED, variables, headers))
     }
 
+    private suspend fun <T> withAuthRetry(block: (Map<String, String>) -> T): T {
+        val headers = authHeaders()
+        return try {
+            block(headers)
+        } catch (e: SpotifyApiException) {
+            if (e.statusCode != 401) throw e
+            onUnauthorized?.invoke()
+            val refreshed = authHeaders()
+            block(refreshed)
+        }
+    }
+
     private suspend fun authHeaders(): Map<String, String> {
         val tokens = auth?.tokens()
-            ?: throw IllegalStateException("Spotify sign-in expired")
+            ?: throw SpotifyApiException(401, "Spotify sign-in expired")
         return buildMap {
             put("Authorization", "Bearer ${tokens.bearer}")
             put("Accept", "application/json")
@@ -185,6 +283,22 @@ object SpotifyLibrary {
             put("User-Agent", USER_AGENT)
             tokens.clientToken?.let { put("Client-Token", it) }
         }
+    }
+
+    private fun restGet(url: String, headers: Map<String, String>): JsonObject {
+        val request = Request.Builder()
+            .url(url)
+            .apply { headers.forEach { (name, value) -> header(name, value) } }
+            .get()
+            .build()
+        val text = httpClientProvider().newCall(request).execute().use { response ->
+            val payload = response.body?.string().orEmpty()
+            if (!response.isSuccessful) {
+                throw SpotifyApiException(response.code, "Spotify REST failed (${response.code})")
+            }
+            payload
+        }
+        return json.parseToJsonElement(text).jsonObject
     }
 
     private fun gql(operation: String, hash: String, variables: JsonObject, headers: Map<String, String>): JsonObject {
@@ -199,14 +313,14 @@ object SpotifyLibrary {
             }
         }
         val request = Request.Builder()
-            .url(GQL)
+            .url(gqlEndpoint)
             .post(body.toString().toRequestBody(mediaType))
             .apply { headers.forEach { (name, value) -> header(name, value) } }
             .build()
-        val text = Http.client.newCall(request).execute().use { response ->
+        val text = httpClientProvider().newCall(request).execute().use { response ->
             val payload = response.body?.string().orEmpty()
             if (!response.isSuccessful) {
-                throw IllegalStateException("Spotify $operation failed (${response.code})")
+                throw SpotifyApiException(response.code, "Spotify $operation failed (${response.code})")
             }
             payload
         }
@@ -292,6 +406,55 @@ internal fun parseLikedPage(root: JsonObject): Triple<List<SpotifyTrack>, Int, I
     }
     return Triple(items, tracks.int("totalCount") ?: rawItems.size, rawItems.size)
 }
+
+private fun parseRestSearchTracks(root: JsonObject): List<SpotifyTrack> {
+    val items = root.obj("tracks")?.arr("items").orEmpty()
+    return items.mapNotNull { el ->
+        parseRestTrack(runCatching { el.jsonObject }.getOrNull() ?: return@mapNotNull null)
+    }
+}
+
+private fun parseRecentlyPlayedTracks(root: JsonObject): List<SpotifyTrack> {
+    val items = root.arr("items").orEmpty()
+    return items.mapNotNull { el ->
+        val trackObj = runCatching { el.jsonObject.obj("track") }.getOrNull() ?: return@mapNotNull null
+        parseRestTrack(trackObj)
+    }.distinctBy { it.id }
+}
+
+private fun parseRestTrack(obj: JsonObject): SpotifyTrack? {
+    val id = obj.str("id")?.takeIf { it.isNotBlank() } ?: return null
+    val title = obj.str("name")?.takeIf { it.isNotBlank() } ?: return null
+    val artist = obj.arr("artists").orEmpty().mapNotNull { artist ->
+        runCatching { artist.jsonObject.str("name") }.getOrNull()?.takeIf { it.isNotBlank() }
+    }.joinToString(", ").ifBlank { "Unknown Artist" }
+    val album = obj.obj("album")
+    val imageUrl = album?.arr("images").orEmpty()
+        .mapNotNull { img ->
+            val imgObj = runCatching { img.jsonObject }.getOrNull() ?: return@mapNotNull null
+            val url = imgObj.str("url") ?: return@mapNotNull null
+            url to (imgObj.int("width") ?: 0)
+        }
+        .maxByOrNull { it.second }
+        ?.first
+    return SpotifyTrack(
+        id = id,
+        title = title,
+        artist = artist,
+        album = album?.str("name"),
+        durationMs = obj.int("duration_ms") ?: 0,
+        imageUrl = imageUrl,
+    )
+}
+
+private fun SpotifyTrack.toShelfItem(trackKeyFactory: (String) -> String): com.music.bitchord.data.model.ShelfItem =
+    com.music.bitchord.data.model.ShelfItem(
+        title = title,
+        subtitle = artist,
+        thumbnailUrl = imageUrl,
+        videoId = trackKeyFactory(id),
+        browseId = null,
+    )
 
 /**
  * The widest source of an image's first entry. Spotify lists a playlist's

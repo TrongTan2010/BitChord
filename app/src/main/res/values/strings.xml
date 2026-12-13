@@ -1498,4 +1498,37 @@
     <string name="replay_year_summary_minutes">Minutes listened</string>
     <string name="replay_year_mute">Mute the story</string>
     <string name="replay_year_unmute">Unmute the story</string>
+
+    <!-- Multi-source catalog (YT Music, SoundCloud, Spotify) -->
+    <string name="soundcloud" translatable="false">SoundCloud</string>
+    <string name="soundcloud_sign_in">Sign in with SoundCloud</string>
+    <string name="soundcloud_connect_subtitle">Sign in to sync your likes and playlists, or stream tracks directly without signing in.</string>
+    <string name="soundcloud_disconnect">Disconnect</string>
+    <string name="soundcloud_use_oauth_token">Use OAuth token</string>
+    <string name="soundcloud_oauth_hint">Paste oauth_token value from soundcloud.com</string>
+    <string name="search_source_soundcloud" translatable="false">SoundCloud</string>
+    <string name="search_source_spotify" translatable="false">Spotify</string>
+    <string name="spotify_search_sign_in">Connect your Spotify account (sp_dc) in Settings to search and load your Spotify library.</string>
+
+    <!-- AI Lyrics Translation -->
+    <string name="ai_lyrics_settings_title">AI Lyrics Translation</string>
+    <string name="ai_lyrics_settings_subtitle">Configure Gemini AI Studio or OpenAI-compatible models for lyric translation</string>
+    <string name="ai_lyrics_provider">AI Provider</string>
+    <string name="ai_lyrics_api_key">API Key</string>
+    <string name="ai_lyrics_base_url">Endpoint URL</string>
+    <string name="ai_lyrics_model">Model</string>
+    <string name="ai_lyrics_test_key">Test Key</string>
+    <string name="ai_lyrics_fetch_models">Fetch Models</string>
+    <string name="ai_lyrics_search_models">Search models</string>
+
+    <!-- Liquid Glass iOS 26 Customization -->
+    <string name="liquid_glass_dynamic_tint">Dynamic artwork glass tint</string>
+    <string name="liquid_glass_dynamic_tint_subtitle">Smoothly tint Liquid Glass surfaces with the playing album cover</string>
+    <string name="liquid_glass_accent">Glass accent tint</string>
+    <string name="liquid_glass_corner_radius">Glass corner radius</string>
+    <string name="liquid_glass_blur_intensity">Glass blur intensity</string>
+    <string name="mini_player_buttons">Mini-player buttons</string>
+    <string name="mini_player_show_previous">Show Previous button</string>
+    <string name="mini_player_show_like">Show Like button</string>
+    <string name="mini_player_show_next">Show Next button</string>
 </resources>

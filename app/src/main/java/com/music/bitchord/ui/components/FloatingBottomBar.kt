@@ -144,7 +144,7 @@ internal fun tabLabelStyle(): TextStyle =
  * Stiffness 320 puts the whole movement at roughly a third of a second, quick
  * enough that the tap and the arrival feel like one event.
  */
-internal val GlassSpring = spring<Float>(dampingRatio = 0.72f, stiffness = 320f)
+internal val GlassSpring = spring<Float>(dampingRatio = 0.78f, stiffness = 420f)
 
 /**
  * How far the indicator elongates along its travel, at full stride.
@@ -184,8 +184,9 @@ fun FloatingBottomBar(
     /** Called when the user taps the currently active tab (scroll-to-top). */
     onActiveTabTap: () -> Unit = {},
 ) {
-    val pillShape = RoundedCornerShape(percent = 50)
+    val pillShape = rememberLiquidGlassPillShape()
     val container = MaterialTheme.colorScheme.surface
+    val dynamicTint = LocalDynamicGlassTint.current.value
     val reduceDynamicBlur by AppSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
     val useGlass = LocalLiquidGlassEnabled.current && isGlassSupported()
     val reduceAnimation by AppSettings.reduceAnimation.collectAsStateWithLifecycle()
@@ -248,6 +249,9 @@ fun FloatingBottomBar(
         lastHapticTab = selectedIndex
     }
 
+    val indicatorFill = dynamicTint?.copy(alpha = 0.22f)
+        ?: MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
+
     Box(
         modifier = modifier
             .windowInsetsPadding(floatingBarInsets)
@@ -286,7 +290,7 @@ fun FloatingBottomBar(
                         scaleY = 1f - lag * STRETCH * SQUASH
                     }
                     .clip(pillShape)
-                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)),
+                    .background(indicatorFill),
             )
         }
 

@@ -1596,4 +1596,29 @@
     <string name="replay_year_summary_minutes">Minutos escuchados</string>
     <string name="replay_year_mute">Silenciar la historia</string>
     <string name="replay_year_unmute">Activar el sonido de la historia</string>
+
+    <string name="soundcloud_sign_in">Iniciar sesión con SoundCloud</string>
+    <string name="soundcloud_connect_subtitle">Inicia sesión para sincronizar tus Me gusta y playlists, o reproduce pistas directamente sin cuenta.</string>
+    <string name="soundcloud_disconnect">Desconectar</string>
+    <string name="soundcloud_use_oauth_token">Usar token OAuth</string>
+    <string name="soundcloud_oauth_hint">Pega el valor oauth_token de soundcloud.com</string>
+    <string name="spotify_search_sign_in">Conecta tu cuenta de Spotify (sp_dc) en Ajustes para buscar y cargar tu biblioteca de Spotify.</string>
+    <string name="ai_lyrics_settings_title">Traducción de letras con IA</string>
+    <string name="ai_lyrics_settings_subtitle">Configura Gemini AI Studio o modelos compatibles con OpenAI para traducir letras</string>
+    <string name="ai_lyrics_provider">Proveedor de IA</string>
+    <string name="ai_lyrics_api_key">Clave API</string>
+    <string name="ai_lyrics_base_url">URL del endpoint</string>
+    <string name="ai_lyrics_model">Modelo</string>
+    <string name="ai_lyrics_test_key">Probar clave</string>
+    <string name="ai_lyrics_fetch_models">Obtener modelos</string>
+    <string name="ai_lyrics_search_models">Buscar modelos</string>
+    <string name="liquid_glass_dynamic_tint">Tinte dinámico de cristal por carátula</string>
+    <string name="liquid_glass_dynamic_tint_subtitle">Tiñe suavemente las superficies Liquid Glass con la portada del álbum actual</string>
+    <string name="liquid_glass_accent">Tinte de acento del cristal</string>
+    <string name="liquid_glass_corner_radius">Radio de esquina del cristal</string>
+    <string name="liquid_glass_blur_intensity">Intensidad de desenfoque</string>
+    <string name="mini_player_buttons">Botones del minirreproductor</string>
+    <string name="mini_player_show_previous">Mostrar botón Anterior</string>
+    <string name="mini_player_show_like">Mostrar botón Me gusta</string>
+    <string name="mini_player_show_next">Mostrar botón Siguiente</string>
 </resources>

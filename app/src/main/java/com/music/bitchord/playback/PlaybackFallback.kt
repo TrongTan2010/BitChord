@@ -24,6 +24,29 @@ internal object PlaybackFallback {
     }
 
     /**
+     * Whether a failed `bitchord://source` playback may retry via YouTube Music.
+     * Addon / Custom Module tracks (especially explicitly picked Mix/Atmos rows with `&mix=`)
+     * remain strict, while SoundCloud, Spotify, JioSaavn, and Modules safely fall back to YT Music.
+     */
+    fun allowsSourceFallbackToYouTube(
+        uri: String,
+        sourceKind: com.music.bitchord.data.sources.SourceKind?,
+    ): Boolean {
+        if (parameter(uri, DIRECT_YOUTUBE_PARAMETER) == "1") return false
+        if (parameter(uri, com.music.bitchord.data.sources.SourceResolver.MIX_PARAM) != null) return false
+        return when (sourceKind) {
+            com.music.bitchord.data.sources.SourceKind.ADDON,
+            com.music.bitchord.data.sources.SourceKind.CUSTOM_MODULE,
+            com.music.bitchord.data.sources.SourceKind.YOUTUBE -> false
+            com.music.bitchord.data.sources.SourceKind.SOUNDCLOUD,
+            com.music.bitchord.data.sources.SourceKind.SPOTIFY,
+            com.music.bitchord.data.sources.SourceKind.JIOSAAVN,
+            com.music.bitchord.data.sources.SourceKind.MODULE -> true
+            null -> false
+        }
+    }
+
+    /**
      * Marks a source-backed item as a direct YouTube fallback while preserving
      * the title/artist/duration query used to find the corresponding upload.
      */

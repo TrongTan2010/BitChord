@@ -588,7 +588,13 @@ object SourceRegistry {
         SourceKind.MODULE -> ModuleSource(config)
         SourceKind.JIOSAAVN -> JioSaavnSource(config)
         SourceKind.YOUTUBE -> YouTubeSource(config)
+        SourceKind.SOUNDCLOUD -> SoundCloudSource(config)
+        SourceKind.SPOTIFY -> SpotifySource(config)
     }
+
+    /** Stable config ID lookup for built-in catalog sources. */
+    fun builtInConfigId(kind: SourceKind): String =
+        configs.value.firstOrNull { it.kind == kind }?.id ?: "builtin_${kind.name.lowercase()}"
 
     /**
      * Whether an already-built instance still matches its stored config —
@@ -631,7 +637,12 @@ object SourceRegistry {
             .build()
             .toString()
 
-    private val BUILT_IN_KINDS = listOf(SourceKind.JIOSAAVN, SourceKind.YOUTUBE)
+    private val BUILT_IN_KINDS = listOf(
+        SourceKind.JIOSAAVN,
+        SourceKind.YOUTUBE,
+        SourceKind.SOUNDCLOUD,
+        SourceKind.SPOTIFY,
+    )
 
     private const val KEY_SOURCES = "sources"
     /** One-shot migration: existing users must explicitly opt in again. */

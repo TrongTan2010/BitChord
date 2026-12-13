@@ -44,15 +44,68 @@ import java.io.InterruptedIOException
 @UnstableApi
 class ChunkedDataSource(
     private val upstream: DataSource,
-    private val chunkBytes: Long,
+    private val initialChunkBytes: Long = DEFAULT_INITIAL_CHUNK_BYTES,
+    private val steadyChunkBytes: Long = DEFAULT_STEADY_CHUNK_BYTES,
 ) : DataSource {
 
+    constructor(upstream: DataSource, chunkBytes: Long) : this(
+        upstream = upstream,
+        initialChunkBytes = chunkBytes,
+        steadyChunkBytes = chunkBytes,
+    )
+
+    internal interface ChunkBackend {
+        fun open(uriString: String?, dataSpec: DataSpec?, position: Long, length: Long): Long
+        fun read(buffer: ByteArray, offset: Int, length: Int): Int
+        fun close()
+        val uri: Uri?
+        val responseHeaders: Map<String, List<String>>
+    }
+
+    private class DataSourceChunkBackend(
+        private val upstream: DataSource,
+    ) : ChunkBackend {
+        override fun open(uriString: String?, dataSpec: DataSpec?, position: Long, length: Long): Long {
+            val base = requireNotNull(dataSpec)
+            val targetSpec = if (position == base.position && length == base.length) {
+                base
+            } else {
+                base.buildUpon().setPosition(position).setLength(length).build()
+            }
+            return upstream.open(targetSpec)
+        }
+
+        override fun read(buffer: ByteArray, offset: Int, length: Int): Int =
+            upstream.read(buffer, offset, length)
+
+        override fun close() = upstream.close()
+
+        override val uri: Uri? get() = upstream.uri
+
+        override val responseHeaders: Map<String, List<String>> get() = upstream.responseHeaders
+    }
+
+    internal constructor(
+        backend: ChunkBackend,
+        initialChunkBytes: Long = DEFAULT_INITIAL_CHUNK_BYTES,
+        steadyChunkBytes: Long = DEFAULT_STEADY_CHUNK_BYTES,
+    ) : this(
+        upstream = NoopDataSource,
+        initialChunkBytes = initialChunkBytes,
+        steadyChunkBytes = steadyChunkBytes,
+    ) {
+        this.backend = backend
+    }
+
+    private var backend: ChunkBackend = DataSourceChunkBackend(upstream)
     private var baseSpec: DataSpec? = null
+    private var baseUriString: String? = null
     private var position = 0L
     private var bytesRemaining = 0L
     private var chunkRemaining = 0L
     private var chunkOpen = false
-    private var rangeBytes = chunkBytes
+    private var clientMaxRangeBytes = initialChunkBytes
+    private var chunksOpenedInSession = 0
 
     /** Set when the request can't be improved on, and is simply forwarded. */
     private var passthrough = false
@@ -64,106 +117,122 @@ class ChunkedDataSource(
     /**
      * The total size has to be known up front, or there is no way to say where
      * the last range ends. Every progressive googlevideo URL carries it as
-     * `clen`, which costs nothing to read; anything else is forwarded as-is.
+     * `clen`, which costs nothing to read; anything else (HLS manifests, SMB,
+     * SoundCloud progressive/HLS without `clen`, local files) passes through untouched.
      */
     override fun open(dataSpec: DataSpec): Long {
         baseSpec = dataSpec
-        position = dataSpec.position
-
+        val uriString = dataSpec.uri.toString()
         val total = dataSpec.uri.getQueryParameter("clen")?.toLongOrNull()
+        return openSession(
+            uriString = uriString,
+            total = total,
+            requestPosition = dataSpec.position,
+            requestLength = dataSpec.length,
+            dataSpec = dataSpec,
+        )
+    }
+
+    internal fun openUri(
+        uriString: String,
+        requestPosition: Long = 0L,
+        requestLength: Long = C.LENGTH_UNSET.toLong(),
+    ): Long {
+        baseSpec = null
+        val total = CLEN_PARAM_REGEX.find(uriString)?.groupValues?.getOrNull(1)?.toLongOrNull()
+        return openSession(
+            uriString = uriString,
+            total = total,
+            requestPosition = requestPosition,
+            requestLength = requestLength,
+            dataSpec = null,
+        )
+    }
+
+    private fun openSession(
+        uriString: String,
+        total: Long?,
+        requestPosition: Long,
+        requestLength: Long,
+        dataSpec: DataSpec?,
+    ): Long {
+        baseUriString = uriString
+        position = requestPosition
+        chunksOpenedInSession = 0
+
         if (total == null) {
             passthrough = true
             chunkOpen = true
-            // Reported, not just thrown. Nothing but googlevideo carries `clen`,
-            // so every module stream comes through this branch — and this was
-            // the one open in the app whose refusal was neither logged nor
-            // handed anywhere. A dead Tidal URL surfaced as a bare
-            // ExoPlaybackException with not one line naming the server that
-            // produced it or the status it produced.
             try {
-                return upstream.open(dataSpec)
+                return backend.open(uriString, dataSpec, requestPosition, requestLength)
             } catch (e: Exception) {
                 if (e !is InterruptedIOException) {
-                    // `host` is null exactly when the URL was too broken to
-                    // parse, which is the case most in need of naming — so fall
-                    // back to the string itself rather than logging "null".
-                    val who = dataSpec.uri.host ?: dataSpec.uri.toString().take(120)
-                    TrackLog.w(TAG, "$who refused the stream: ${e.message}")
-                    report(dataSpec, e)
+                    val host = runCatching { java.net.URI(uriString).host }.getOrNull()
+                        ?: uriString.take(120)
+                    TrackLog.w(TAG, "$host refused the stream: ${e.message}")
+                    report(uriString, e)
                 }
                 throw e
             }
         }
 
         passthrough = false
-        val end = if (dataSpec.length == C.LENGTH_UNSET.toLong()) {
+        val end = if (requestLength == C.LENGTH_UNSET.toLong()) {
             total
         } else {
-            minOf(total, position + dataSpec.length)
+            minOf(total, position + requestLength)
         }
         bytesRemaining = (end - position).coerceAtLeast(0L)
-        rangeBytes = minOf(chunkBytes, PlayerClient.rangeBytesFor(dataSpec.uri.toString()))
+        clientMaxRangeBytes = PlayerClient.rangeBytesFor(uriString)
         if (bytesRemaining > 0) openChunk()
         return bytesRemaining
     }
 
+    internal fun nextChunkLength(): Long {
+        val target = if (chunksOpenedInSession == 0) initialChunkBytes else steadyChunkBytes
+        val capped = minOf(target.coerceAtLeast(1L), clientMaxRangeBytes.coerceAtLeast(1L))
+        return minOf(capped, bytesRemaining)
+    }
+
     private fun openChunk() {
-        val length = minOf(rangeBytes, bytesRemaining)
-        val spec = requireNotNull(baseSpec).buildUpon()
-            .setPosition(position)
-            .setLength(length)
-            .build()
+        val length = nextChunkLength()
+        val uriString = baseUriString
         try {
-            upstream.open(spec)
+            backend.open(uriString, baseSpec, position, length)
         } catch (e: Exception) {
-            // Which client minted the URL is the first thing worth knowing when
-            // a range is refused, and it isn't recoverable from anywhere else by
-            // the time this surfaces as a playback error. A cancelled read-ahead
-            // arrives here too and means nothing — see [AudioCache.prefetchQueue].
             if (e !is InterruptedIOException) {
+                val clientParam = uriString?.let {
+                    CLIENT_PARAM_REGEX.find(it)?.groupValues?.getOrNull(1)
+                }
                 TrackLog.w(
                     TAG,
-                    "range $position-${position + length - 1} refused for " +
-                        "${spec.uri.getQueryParameter("c")}: ${e.message}",
+                    "range $position-${position + length - 1} refused for $clientParam: ${e.message}",
                 )
-                // This is the only place a refusal of the *real* fetch is seen.
-                // Left here it is just a failed track; handed back, it is the
-                // one piece of evidence that retiring the client rests on.
-                report(spec, e)
+                if (uriString != null) report(uriString, e)
             }
             throw e
         }
+        chunksOpenedInSession++
         chunkRemaining = length
         chunkOpen = true
     }
 
-    /**
-     * Hands a refusal back to whoever minted the URL that was refused.
-     *
-     * [StreamResolver] sorts out whether the URL was one of its own — see
-     * [StreamResolver.onPlaybackRefused]. Anything that isn't a refusal, or
-     * isn't from a client it models, costs nothing here.
-     */
-    private fun report(spec: DataSpec, e: Exception) {
+    private fun report(uriString: String, e: Exception) {
         if (e is HttpDataSource.InvalidResponseCodeException) {
-            StreamResolver.onPlaybackRefused(spec.uri.toString(), e.responseCode)
+            StreamResolver.onPlaybackRefused(uriString, e.responseCode)
         }
     }
 
     override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
-        if (passthrough) return upstream.read(buffer, offset, length)
+        if (passthrough) return backend.read(buffer, offset, length)
         if (bytesRemaining == 0L) return C.RESULT_END_OF_INPUT
 
-        // A range that ends early is re-opened for the part that didn't
-        // arrive, which is also how the step to the next range happens. The
-        // attempt limit is what stops a server that has decided to send
-        // nothing from spinning here forever.
         repeat(MAX_EMPTY_RANGES) {
             if (chunkRemaining == 0L) {
                 closeChunk()
                 openChunk()
             }
-            val read = upstream.read(buffer, offset, minOf(length.toLong(), chunkRemaining).toInt())
+            val read = backend.read(buffer, offset, minOf(length.toLong(), chunkRemaining).toInt())
             if (read != C.RESULT_END_OF_INPUT) {
                 position += read
                 chunkRemaining -= read
@@ -177,35 +246,57 @@ class ChunkedDataSource(
 
     private fun closeChunk() {
         if (chunkOpen) {
-            upstream.close()
+            backend.close()
             chunkOpen = false
         }
     }
 
-    override fun getUri(): Uri? = upstream.uri ?: baseSpec?.uri
+    override fun getUri(): Uri? = backend.uri ?: baseSpec?.uri
 
-    override fun getResponseHeaders(): Map<String, List<String>> = upstream.responseHeaders
+    override fun getResponseHeaders(): Map<String, List<String>> = backend.responseHeaders
 
     override fun close() {
         closeChunk()
         baseSpec = null
+        baseUriString = null
         bytesRemaining = 0L
         chunkRemaining = 0L
+        chunksOpenedInSession = 0
     }
 
-    private companion object {
-        const val TAG = "BitChord"
+    companion object {
+        private const val TAG = "BitChord"
+        const val DEFAULT_INITIAL_CHUNK_BYTES = 1L * 1024 * 1024
+        const val DEFAULT_STEADY_CHUNK_BYTES = 2L * 1024 * 1024
 
         /** Enough to ride out a truncated range, not enough to hang on a dead one. */
-        const val MAX_EMPTY_RANGES = 3
+        private const val MAX_EMPTY_RANGES = 3
+
+        private val CLEN_PARAM_REGEX = Regex("""[?&]clen=(\d+)""")
+        private val CLIENT_PARAM_REGEX = Regex("""[?&]c=([^&]+)""")
+
+        private object NoopDataSource : DataSource {
+            override fun addTransferListener(transferListener: TransferListener) = Unit
+            override fun open(dataSpec: DataSpec): Long = C.LENGTH_UNSET.toLong()
+            override fun read(buffer: ByteArray, offset: Int, length: Int): Int = C.RESULT_END_OF_INPUT
+            override fun getUri(): Uri? = null
+            override fun close() = Unit
+        }
     }
 
-    /** Wraps [upstream]'s sources so everything opened through it is ranged. */
+    /** Wraps [upstream]'s sources so everything opened through it uses adaptive chunk sizes. */
     class Factory(
         private val upstream: DataSource.Factory,
-        private val chunkBytes: Long,
+        private val initialChunkBytes: Long = DEFAULT_INITIAL_CHUNK_BYTES,
+        private val steadyChunkBytes: Long = DEFAULT_STEADY_CHUNK_BYTES,
     ) : DataSource.Factory {
+        constructor(upstream: DataSource.Factory, chunkBytes: Long) : this(
+            upstream = upstream,
+            initialChunkBytes = chunkBytes,
+            steadyChunkBytes = chunkBytes,
+        )
+
         override fun createDataSource(): DataSource =
-            ChunkedDataSource(upstream.createDataSource(), chunkBytes)
+            ChunkedDataSource(upstream.createDataSource(), initialChunkBytes, steadyChunkBytes)
     }
 }

@@ -48,7 +48,8 @@ fun AudioQuality.permits(kind: SourceKind): Boolean = when (this) {
     // all of them before it answers, which is seconds spent to land on a
     // transcode JioSaavn already has at 320.
     AudioQuality.HIGH -> !kind.canServeLossless
-    AudioQuality.MEDIUM, AudioQuality.LOW -> kind == SourceKind.YOUTUBE
+    AudioQuality.MEDIUM, AudioQuality.LOW ->
+        kind == SourceKind.YOUTUBE || kind == SourceKind.SOUNDCLOUD || kind == SourceKind.SPOTIFY
 }
 
 /**
@@ -550,6 +551,15 @@ object AppSettings {
      */
     val glassPerformance = MutableStateFlow(false)
 
+    val liquidGlassDynamicTint = MutableStateFlow(true)
+    val liquidGlassAccentColor = MutableStateFlow(0)
+    val liquidGlassCornerRadiusDp = MutableStateFlow(26)
+    val liquidGlassBlurIntensity = MutableStateFlow(1.0f)
+
+    val miniPlayerShowPrevious = MutableStateFlow(false)
+    val miniPlayerShowLike = MutableStateFlow(true)
+    val miniPlayerShowNext = MutableStateFlow(true)
+
     /**
      * Blurs what scrolls under the status bar and the top controls, easing out
      * just below them, instead of fading it to the page colour. A Liquid Glass
@@ -813,6 +823,14 @@ object AppSettings {
     val listenBrainzToken = MutableStateFlow("")
     val listenBrainzPrimaryArtistOnly = MutableStateFlow(false)
     val spotifySpdcToken = MutableStateFlow("")
+    val soundcloudOauthToken = MutableStateFlow("")
+    val soundcloudUsername = MutableStateFlow("")
+    val soundcloudAvatarUrl = MutableStateFlow("")
+
+    val aiLyricsProvider = MutableStateFlow(com.music.bitchord.data.lyrics.AiLyricsProvider.GOOGLE_DEFAULT)
+    val aiLyricsApiKey = MutableStateFlow("")
+    val aiLyricsBaseUrl = MutableStateFlow(com.music.bitchord.data.lyrics.AiLyricsTranslator.DEFAULT_OPENAI_BASE_URL)
+    val aiLyricsModel = MutableStateFlow(com.music.bitchord.data.lyrics.AiLyricsTranslator.DEFAULT_GEMINI_MODEL)
 
     // ── Discord Rich Presence ───────────────────────────────────────────
 
@@ -1136,10 +1154,28 @@ object AppSettings {
         liquidGlass.value = prefs.getBoolean(KEY_LIQUID_GLASS, false)
         glassPerformance.value = prefs.getBoolean(KEY_GLASS_PERFORMANCE, false)
         progressiveBlur.value = prefs.getBoolean(KEY_PROGRESSIVE_BLUR, false)
+        liquidGlassDynamicTint.value = prefs.getBoolean(KEY_LIQUID_GLASS_DYNAMIC_TINT, true)
+        liquidGlassAccentColor.value = prefs.getInt(KEY_LIQUID_GLASS_ACCENT_COLOR, 0)
+        liquidGlassCornerRadiusDp.value = prefs.getInt(KEY_LIQUID_GLASS_CORNER_RADIUS_DP, 26).coerceIn(16, 32)
+        liquidGlassBlurIntensity.value = prefs.getFloat(KEY_LIQUID_GLASS_BLUR_INTENSITY, 1.0f).coerceIn(0.5f, 1.5f)
+        miniPlayerShowPrevious.value = prefs.getBoolean(KEY_MINI_PLAYER_SHOW_PREVIOUS, false)
+        miniPlayerShowLike.value = prefs.getBoolean(KEY_MINI_PLAYER_SHOW_LIKE, true)
+        miniPlayerShowNext.value = prefs.getBoolean(KEY_MINI_PLAYER_SHOW_NEXT, true)
         lyricsBlur.value = prefs.getBoolean(KEY_LYRICS_BLUR, true)
         lyricsOffsetMs.value = prefs.getInt(KEY_LYRICS_OFFSET_MS, 0)
             .coerceIn(MIN_LYRICS_OFFSET_MS, MAX_LYRICS_OFFSET_MS)
         translationLanguage.value = prefs.getString(KEY_TRANSLATION_LANGUAGE, "").orEmpty()
+        aiLyricsProvider.value = com.music.bitchord.data.lyrics.AiLyricsProvider.fromId(
+            prefs.getString(KEY_AI_LYRICS_PROVIDER, null),
+        )
+        aiLyricsApiKey.value = secret(KEY_AI_LYRICS_API_KEY)
+        aiLyricsBaseUrl.value = prefs.getString(KEY_AI_LYRICS_BASE_URL, null)
+            ?.takeIf { it.isNotBlank() } ?: com.music.bitchord.data.lyrics.AiLyricsTranslator.DEFAULT_OPENAI_BASE_URL
+        aiLyricsModel.value = prefs.getString(KEY_AI_LYRICS_MODEL, null)
+            ?.takeIf { it.isNotBlank() } ?: com.music.bitchord.data.lyrics.AiLyricsTranslator.DEFAULT_GEMINI_MODEL
+        soundcloudOauthToken.value = secret(KEY_SOUNDCLOUD_OAUTH_TOKEN)
+        soundcloudUsername.value = prefs.getString(KEY_SOUNDCLOUD_USERNAME, "").orEmpty()
+        soundcloudAvatarUrl.value = prefs.getString(KEY_SOUNDCLOUD_AVATAR_URL, "").orEmpty()
         if (highPerformanceMode.value) {
             reduceAnimation.value = false
             reduceDynamicBlur.value = false
@@ -1673,6 +1709,43 @@ object AppSettings {
         prefs.edit().putBoolean(KEY_PROGRESSIVE_BLUR, value).apply()
     }
 
+    fun setLiquidGlassDynamicTint(value: Boolean) {
+        liquidGlassDynamicTint.value = value
+        prefs.edit().putBoolean(KEY_LIQUID_GLASS_DYNAMIC_TINT, value).apply()
+    }
+
+    fun setLiquidGlassAccentColor(value: Int) {
+        liquidGlassAccentColor.value = value
+        prefs.edit().putInt(KEY_LIQUID_GLASS_ACCENT_COLOR, value).apply()
+    }
+
+    fun setLiquidGlassCornerRadiusDp(value: Int) {
+        val clamped = value.coerceIn(16, 32)
+        liquidGlassCornerRadiusDp.value = clamped
+        prefs.edit().putInt(KEY_LIQUID_GLASS_CORNER_RADIUS_DP, clamped).apply()
+    }
+
+    fun setLiquidGlassBlurIntensity(value: Float) {
+        val clamped = value.coerceIn(0.5f, 1.5f)
+        liquidGlassBlurIntensity.value = clamped
+        prefs.edit().putFloat(KEY_LIQUID_GLASS_BLUR_INTENSITY, clamped).apply()
+    }
+
+    fun setMiniPlayerShowPrevious(value: Boolean) {
+        miniPlayerShowPrevious.value = value
+        prefs.edit().putBoolean(KEY_MINI_PLAYER_SHOW_PREVIOUS, value).apply()
+    }
+
+    fun setMiniPlayerShowLike(value: Boolean) {
+        miniPlayerShowLike.value = value
+        prefs.edit().putBoolean(KEY_MINI_PLAYER_SHOW_LIKE, value).apply()
+    }
+
+    fun setMiniPlayerShowNext(value: Boolean) {
+        miniPlayerShowNext.value = value
+        prefs.edit().putBoolean(KEY_MINI_PLAYER_SHOW_NEXT, value).apply()
+    }
+
     fun setHighPerformanceMode(value: Boolean) {
         highPerformanceMode.value = value
         if (value) {
@@ -1928,6 +2001,53 @@ object AppSettings {
         spotifySpdcToken.value = value
         putSecret(KEY_SPOTIFY_SPDC_TOKEN, value)
         SpotifyToken.invalidate()
+    }
+
+    fun setSoundcloudAccount(oauthToken: String, username: String, avatarUrl: String?) {
+        soundcloudOauthToken.value = oauthToken
+        soundcloudUsername.value = username
+        soundcloudAvatarUrl.value = avatarUrl.orEmpty()
+        putSecret(KEY_SOUNDCLOUD_OAUTH_TOKEN, oauthToken)
+        prefs.edit()
+            .putString(KEY_SOUNDCLOUD_USERNAME, username)
+            .putString(KEY_SOUNDCLOUD_AVATAR_URL, avatarUrl.orEmpty())
+            .apply()
+    }
+
+    fun clearSoundCloudAccount() {
+        soundcloudOauthToken.value = ""
+        soundcloudUsername.value = ""
+        soundcloudAvatarUrl.value = ""
+        putSecret(KEY_SOUNDCLOUD_OAUTH_TOKEN, "")
+        prefs.edit()
+            .remove(KEY_SOUNDCLOUD_USERNAME)
+            .remove(KEY_SOUNDCLOUD_AVATAR_URL)
+            .apply()
+    }
+
+    fun setAiLyricsProvider(value: com.music.bitchord.data.lyrics.AiLyricsProvider) {
+        aiLyricsProvider.value = value
+        prefs.edit().putString(KEY_AI_LYRICS_PROVIDER, value.id).apply()
+    }
+
+    fun setAiLyricsApiKey(value: String) {
+        val trimmed = value.trim()
+        aiLyricsApiKey.value = trimmed
+        putSecret(KEY_AI_LYRICS_API_KEY, trimmed)
+    }
+
+    fun setAiLyricsBaseUrl(value: String) {
+        val cleaned = value.trim().ifBlank {
+            com.music.bitchord.data.lyrics.AiLyricsTranslator.DEFAULT_OPENAI_BASE_URL
+        }
+        aiLyricsBaseUrl.value = cleaned
+        prefs.edit().putString(KEY_AI_LYRICS_BASE_URL, cleaned).apply()
+    }
+
+    fun setAiLyricsModel(value: String) {
+        val trimmed = value.trim()
+        aiLyricsModel.value = trimmed
+        prefs.edit().putString(KEY_AI_LYRICS_MODEL, trimmed).apply()
     }
 
     fun setLastfmScrobbleEnabled(value: Boolean) {
@@ -2362,6 +2482,8 @@ object AppSettings {
         KEY_LASTFM_SECRET,
         KEY_LISTENBRAINZ_TOKEN,
         KEY_SPOTIFY_SPDC_TOKEN,
+        KEY_SOUNDCLOUD_OAUTH_TOKEN,
+        KEY_AI_LYRICS_API_KEY,
     )
 
     /**
@@ -2472,11 +2594,22 @@ object AppSettings {
     private const val KEY_REDUCE_BLUR = "reduce_dynamic_blur"
     private const val KEY_DISABLE_BLEND_EFFECTS = "disable_blend_effects"
     private const val KEY_LIQUID_GLASS = "liquid_glass"
+    private const val KEY_LIQUID_GLASS_DYNAMIC_TINT = "liquid_glass_dynamic_tint"
+    private const val KEY_LIQUID_GLASS_ACCENT_COLOR = "liquid_glass_accent_color"
+    private const val KEY_LIQUID_GLASS_CORNER_RADIUS_DP = "liquid_glass_corner_radius_dp"
+    private const val KEY_LIQUID_GLASS_BLUR_INTENSITY = "liquid_glass_blur_intensity"
+    private const val KEY_MINI_PLAYER_SHOW_PREVIOUS = "mini_player_show_previous"
+    private const val KEY_MINI_PLAYER_SHOW_LIKE = "mini_player_show_like"
+    private const val KEY_MINI_PLAYER_SHOW_NEXT = "mini_player_show_next"
     private const val KEY_GLASS_PERFORMANCE = "glass_performance"
     private const val KEY_PROGRESSIVE_BLUR = "progressive_blur"
     private const val KEY_LYRICS_BLUR = "lyrics_blur"
     private const val KEY_LYRICS_OFFSET_MS = "lyrics_offset_ms"
     private const val KEY_TRANSLATION_LANGUAGE = "translation_language"
+    private const val KEY_AI_LYRICS_PROVIDER = "ai_lyrics_provider"
+    private const val KEY_AI_LYRICS_API_KEY = "ai_lyrics_api_key"
+    private const val KEY_AI_LYRICS_BASE_URL = "ai_lyrics_base_url"
+    private const val KEY_AI_LYRICS_MODEL = "ai_lyrics_model"
     private const val KEY_ANIMATED_CANVAS = "animated_canvas"
     private const val KEY_CANVAS_OVER_CELLULAR = "canvas_over_cellular"
     private const val KEY_DISABLE_SPOTIFY_CANVAS = "disable_spotify_canvas"
@@ -2529,6 +2662,9 @@ object AppSettings {
     private const val KEY_LISTENBRAINZ_TOKEN = "listenbrainz_token"
     private const val KEY_LISTENBRAINZ_PRIMARY_ARTIST_ONLY = "listenbrainz_primary_artist_only"
     private const val KEY_SPOTIFY_SPDC_TOKEN = "spotify_spdc_token"
+    private const val KEY_SOUNDCLOUD_OAUTH_TOKEN = "soundcloud_oauth_token"
+    private const val KEY_SOUNDCLOUD_USERNAME = "soundcloud_username"
+    private const val KEY_SOUNDCLOUD_AVATAR_URL = "soundcloud_avatar_url"
 
     private const val KEY_DISCORD_USERNAME = "discord_username"
     private const val KEY_DISCORD_NAME = "discord_name"

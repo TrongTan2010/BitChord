@@ -1629,4 +1629,29 @@
     <string name="replay_year_summary_minutes">דקות האזנה</string>
     <string name="replay_year_mute">השתקת הסיפור</string>
     <string name="replay_year_unmute">ביטול השתקת הסיפור</string>
+
+    <string name="soundcloud_sign_in">התחברות ל-SoundCloud</string>
+    <string name="soundcloud_connect_subtitle">התחבר כדי לסנכרן לייקים ופלייליסטים, או הזרם שירים ישירות ללא התחברות.</string>
+    <string name="soundcloud_disconnect">נתק</string>
+    <string name="soundcloud_use_oauth_token">השתמש באסימון OAuth</string>
+    <string name="soundcloud_oauth_hint">הדבק את ערך oauth_token מתוך soundcloud.com</string>
+    <string name="spotify_search_sign_in">חבר את חשבון Spotify (sp_dc) בהגדרות כדי לחפש ולטעון את ספריית Spotify.</string>
+    <string name="ai_lyrics_settings_title">תרגום מילות שיר באמצעות AI</string>
+    <string name="ai_lyrics_settings_subtitle">הגדר מודלים של Gemini AI Studio או תואמי OpenAI לתרגום מילים</string>
+    <string name="ai_lyrics_provider">ספק AI</string>
+    <string name="ai_lyrics_api_key">מפתח API</string>
+    <string name="ai_lyrics_base_url">כתובת נקודת קצה</string>
+    <string name="ai_lyrics_model">מודל</string>
+    <string name="ai_lyrics_test_key">בדוק מפתח</string>
+    <string name="ai_lyrics_fetch_models">טען מודלים</string>
+    <string name="ai_lyrics_search_models">חפש מודלים</string>
+    <string name="liquid_glass_dynamic_tint">גוון זכוכית דינמי מעטיפה</string>
+    <string name="liquid_glass_dynamic_tint_subtitle">צבע בעדינות משטחי Liquid Glass לפי עטיפת האלבום המתנגן</string>
+    <string name="liquid_glass_accent">גוון הדגשת זכוכית</string>
+    <string name="liquid_glass_corner_radius">רדיוס פינות זכוכית</string>
+    <string name="liquid_glass_blur_intensity">עוצמת טשטוש זכוכית</string>
+    <string name="mini_player_buttons">כפתורי מיני-נגן</string>
+    <string name="mini_player_show_previous">הצג כפתור הקודם</string>
+    <string name="mini_player_show_like">הצג כפתור לייק</string>
+    <string name="mini_player_show_next">הצג כפתור הבא</string>
 </resources>

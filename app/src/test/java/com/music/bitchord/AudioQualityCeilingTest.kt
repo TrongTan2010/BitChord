@@ -32,9 +32,10 @@ class AudioQualityCeilingTest {
 
     @Test
     fun `medium and low leave YouTube alone`() {
+        val coreCatalogs = setOf(SourceKind.YOUTUBE, SourceKind.SOUNDCLOUD, SourceKind.SPOTIFY)
         for (ceiling in listOf(AudioQuality.MEDIUM, AudioQuality.LOW)) {
             SourceKind.entries.forEach { kind ->
-                assertEquals("$ceiling/$kind", kind == SourceKind.YOUTUBE, ceiling.permits(kind))
+                assertEquals("$ceiling/$kind", kind in coreCatalogs, ceiling.permits(kind))
             }
         }
     }
