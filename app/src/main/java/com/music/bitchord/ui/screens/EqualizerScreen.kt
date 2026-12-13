@@ -67,21 +67,30 @@ import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.togetherWith
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import com.music.bitchord.playback.mochy.MochyAudioLabStore
+import com.music.bitchord.playback.mochy.MochyEqPreset
+import com.music.bitchord.playback.mochy.MochyEqPresets
+import com.music.bitchord.playback.mochy.MochyEqSettings
+import com.music.bitchord.ui.screens.equalizer.MochyAudioFxSection
+import com.music.bitchord.ui.screens.equalizer.MochyAutoEqTab
+import com.music.bitchord.ui.screens.equalizer.MochyEqBandsSection
+import com.music.bitchord.ui.screens.equalizer.MochyEqGraphSection
+import com.music.bitchord.ui.screens.equalizer.MochyOutputPreampCard
+import com.music.bitchord.ui.screens.equalizer.MochyPresetsBar
+import com.music.bitchord.ui.screens.equalizer.mochyBuiltInPresetLabel
+
 /**
- * The app's own equaliser, in the two shapes people have already been taught to
- * read one in.
- *
- * **Dynamic** is a tone pad: one puck over a dot grid, tilting the spectrum
- * left-to-right and shaping the middle of it bottom-to-top, with Broad and
- * Focused choosing how wide each move is. Two numbers and a puck, for the
- * majority of people who want it warmer or brighter and have no interest in
- * which decibel went where.
- *
- * **Manual** is the seven-band graphic equaliser, with a preset list over it.
- *
- * Both drive the same filters — see [EqLayout] — so the tab is a way of
- * describing a curve rather than a different piece of audio machinery, and
- * switching between them glides rather than clicks.
+ * Sound Tuner combining Mochy Music's Parametric Equalizer (Interactive Graph + live FFT
+ * spectrum, 10-band Sweep Sliders, AutoEQ 5,000+ Headphone Database & Adam fitter,
+ * 21 Built-in + Custom Presets, Preamp/Auto-Preamp, Freeverb Room Reverb, 8D Audio)
+ * with BitChord's Float32 DSP chain, Tone Pad, Balance, and Bit-Perfect bypass.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -99,11 +108,31 @@ fun EqualizerScreen(
     val toneY by AppSettings.equalizerToneY.collectAsStateWithLifecycle()
     val focused by AppSettings.equalizerFocused.collectAsStateWithLifecycle()
     val balance by AppSettings.equalizerBalance.collectAsStateWithLifecycle()
-    val bands by AppSettings.equalizerBands.collectAsStateWithLifecycle()
-    val preset by AppSettings.equalizerPreset.collectAsStateWithLifecycle()
+    val spatialAudio by AppSettings.spatialAudio.collectAsStateWithLifecycle()
     val outputStatus by AudioOutputStatus.current.collectAsStateWithLifecycle()
 
+    val mochyEq by MochyAudioLabStore.eq.collectAsStateWithLifecycle()
+    val customPresets by MochyAudioLabStore.presets.collectAsStateWithLifecycle()
+    val reverb by MochyAudioLabStore.reverb.collectAsStateWithLifecycle()
+    val eightD by MochyAudioLabStore.eightD.collectAsStateWithLifecycle()
+
     val haptics = rememberHaptics()
+
+    val tabs = listOf(
+        stringResource(R.string.mochy_eq_tab_graph),
+        stringResource(R.string.mochy_eq_tab_bands),
+        stringResource(R.string.mochy_eq_tab_autoeq),
+        stringResource(R.string.mochy_eq_tab_fx),
+    )
+    var activeTab by rememberSaveable { mutableIntStateOf(0) }
+    var selectedNode by rememberSaveable { mutableIntStateOf(0) }
+
+    val statusSubtitle = equalizerStatusLine(
+        enabled = enabled,
+        mode = mode,
+        eq = mochyEq,
+        customPresets = customPresets,
+    )
 
     Column(
         modifier = modifier
@@ -119,145 +148,206 @@ fun EqualizerScreen(
             SettingsRow(
                 icon = SfIcons.Tune,
                 title = stringResource(R.string.equalizer),
+                subtitle = statusSubtitle,
                 trailing = {
                     IosSwitch(
                         checked = enabled,
                         onCheckedChange = {
                             haptics.play(if (it) Haptic.ToggleOn else Haptic.ToggleOff)
-                            AppSettings.setEqualizerEnabled(it)
+                            MochyAudioLabStore.setEqualizerEnabled(it)
                         },
                     )
                 },
                 onClick = {
                     haptics.play(if (!enabled) Haptic.ToggleOn else Haptic.ToggleOff)
-                    AppSettings.setEqualizerEnabled(!enabled)
+                    MochyAudioLabStore.setEqualizerEnabled(!enabled)
                 },
             )
         }
 
-        // Off, the whole apparatus below reads as unavailable rather than
-        // merely idle. Each control is told so itself rather than having its
-        // touches swallowed by a layer above: the pad and the faders all claim
-        // the gesture with `awaitFirstDown(requireUnconsumed = false)` — they
-        // have to, or the scrolling page would steal every vertical drag — so
-        // an ancestor's consumption never reaches them. Consuming on the
-        // Initial pass to force it took the page's own scrolling down too.
-        val settingsAlpha by animateFloatAsState(
-            targetValue = if (enabled) 1f else 0.38f,
+        Spacer(Modifier.height(16.dp))
+        SegmentedControl(
+            options = tabs,
+            selectedIndex = activeTab,
+            onSelect = { tabIndex ->
+                activeTab = tabIndex
+                if (tabIndex in 0..2 && mode != EqualizerMode.MANUAL) {
+                    AppSettings.setEqualizerMode(EqualizerMode.MANUAL)
+                }
+            },
+            enabled = true,
+            modifier = Modifier.padding(horizontal = GROUP_INSET),
+        )
+
+        val eqDimAlpha by animateFloatAsState(
+            targetValue = if (enabled || activeTab == 3) 1f else 0.42f,
             animationSpec = tween(220),
             label = "equalizerEnabled",
         )
-        Column(modifier = Modifier.graphicsLayer { alpha = settingsAlpha }) {
-            Spacer(Modifier.height(18.dp))
-            SegmentedControl(
-                options = EqualizerMode.entries.map { it.localizedLabel() },
-                selectedIndex = EqualizerMode.entries.indexOf(mode),
-                onSelect = { AppSettings.setEqualizerMode(EqualizerMode.entries[it]) },
-                enabled = enabled,
-                modifier = Modifier.padding(horizontal = GROUP_INSET),
-            )
 
-            when (mode) {
-                EqualizerMode.DYNAMIC -> {
-                    SettingsGroup(
-                        header = stringResource(R.string.equalizer_tone),
-                        footer = stringResource(
-                            if (focused) R.string.equalizer_focused_footer else R.string.equalizer_broad_footer,
-                        ),
-                    ) {
-                        TonePad(
-                            x = toneX,
-                            y = toneY,
-                            onChange = { newX, newY -> AppSettings.setEqualizerTone(newX, newY) },
-                            enabled = enabled,
-                        )
-                        ToneReadout(x = toneX, y = toneY)
-                        RowDivider()
-                        ChoiceRow(
-                            label = stringResource(R.string.equalizer_broad),
-                            selected = !focused,
-                            onClick = { AppSettings.setEqualizerFocused(false) },
-                            enabled = enabled,
-                        )
-                        RowDivider()
-                        ChoiceRow(
-                            label = stringResource(R.string.equalizer_focused),
-                            selected = focused,
-                            onClick = { AppSettings.setEqualizerFocused(true) },
-                            enabled = enabled,
-                        )
-                    }
-                }
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = GROUP_INSET, vertical = 14.dp)
+                .graphicsLayer { alpha = eqDimAlpha },
+        ) {
+            AnimatedContent(
+                targetState = activeTab,
+                transitionSpec = {
+                    val dir = if (targetState > initialState) 1 else -1
+                    (fadeIn(tween(200, 50)) + slideInHorizontally(spring(dampingRatio = 0.88f, stiffness = 420f)) { it / 10 * dir }) togetherWith fadeOut(tween(110))
+                },
+                label = "mochyEqTab",
+            ) { page ->
+                Column(Modifier.fillMaxWidth()) {
+                    when (page) {
+                        0, 1 -> {
+                            MochyPresetsBar(
+                                eq = mochyEq,
+                                customPresets = customPresets,
+                                enabled = enabled,
+                                onPick = { MochyAudioLabStore.applyPreset(it) },
+                                onReset = {
+                                    haptics.play(Haptic.Select)
+                                    MochyAudioLabStore.resetCurve()
+                                },
+                                onSave = { MochyAudioLabStore.savePreset(it) },
+                                onRename = { id, name -> MochyAudioLabStore.renamePreset(id, name) },
+                                onDelete = { MochyAudioLabStore.deletePreset(it) },
+                            )
+                            Spacer(Modifier.height(14.dp))
+                            if (page == 0) {
+                                MochyEqGraphSection(
+                                    nodes = mochyEq.nodes,
+                                    selected = selectedNode,
+                                    enabled = enabled,
+                                    onSelect = { selectedNode = it },
+                                    onMove = { i, f, g ->
+                                        MochyAudioLabStore.updateNode(i) { it.copy(frequency = f, gain = g) }
+                                    },
+                                    onAdd = { f, g ->
+                                        val added = MochyAudioLabStore.addNode(f, g)
+                                        if (added >= 0) selectedNode = added
+                                    },
+                                    onUpdate = { i, fn -> MochyAudioLabStore.updateNode(i, fn) },
+                                    onRemove = { i ->
+                                        MochyAudioLabStore.removeNode(i)
+                                        selectedNode = (i - 1).coerceAtLeast(0)
+                                    },
+                                    canAdd = mochyEq.nodes.size < MochyAudioLabStore.MAX_NODES,
+                                )
+                            } else {
+                                MochyEqBandsSection(
+                                    nodes = mochyEq.nodes,
+                                    enabled = enabled,
+                                    onGain = { i, g ->
+                                        MochyAudioLabStore.updateNode(i) { it.copy(gain = g) }
+                                    },
+                                )
+                            }
+                            Spacer(Modifier.height(14.dp))
+                            val headroom = remember(mochyEq) {
+                                MochyAudioLabStore.autoHeadroom(mochyEq, includeUserCurve = true)
+                            }
+                            MochyOutputPreampCard(
+                                eq = mochyEq,
+                                headroomDb = headroom,
+                                enabled = enabled,
+                                onPreampChange = { MochyAudioLabStore.setPreamp(it) },
+                                onAutoPreampChange = { MochyAudioLabStore.setAutoPreamp(it) },
+                            )
+                        }
 
-                EqualizerMode.MANUAL -> {
-                    SettingsGroup {
-                        SettingsRow(
-                            icon = SfIcons.GraphicEq,
-                            title = stringResource(R.string.equalizer_preset),
-                            value = preset.localizedLabel(),
-                            onClick = onOpenPresets,
-                            enabled = enabled,
-                        )
-                    }
-                    SettingsGroup(
-                        header = stringResource(R.string.equalizer_bands),
-                        footer = stringResource(R.string.equalizer_bands_footer),
-                    ) {
-                        BandSliders(
-                            bands = bands,
-                            onChange = { AppSettings.setEqualizerBands(it) },
-                            enabled = enabled,
-                        )
-                        RowDivider()
-                        DestructiveRow(
-                            label = stringResource(R.string.equalizer_reset),
-                            enabled = enabled,
-                        ) {
-                            haptics.play(Haptic.Select)
-                            AppSettings.setEqualizerPreset(EqualizerPreset.FLAT)
+                        2 -> {
+                            MochyAutoEqTab(eq = mochyEq, enabled = enabled)
+                            Spacer(Modifier.height(14.dp))
+                            val headroom = remember(mochyEq) {
+                                MochyAudioLabStore.autoHeadroom(mochyEq, includeUserCurve = true)
+                            }
+                            MochyOutputPreampCard(
+                                eq = mochyEq,
+                                headroomDb = headroom,
+                                enabled = enabled,
+                                onPreampChange = { MochyAudioLabStore.setPreamp(it) },
+                                onAutoPreampChange = { MochyAudioLabStore.setAutoPreamp(it) },
+                            )
+                        }
+
+                        else -> {
+                            MochyAudioFxSection(
+                                reverb = reverb,
+                                eightD = eightD,
+                                spatialAudio = spatialAudio,
+                                onSpatialChange = { AppSettings.setSpatialAudio(it) },
+                            )
                         }
                     }
                 }
             }
-
-            SettingsGroup(
-                header = stringResource(R.string.equalizer_balance),
-                footer = stringResource(R.string.equalizer_balance_footer),
-            ) {
-                BalanceControl(
-                    balance = balance,
-                    onChange = { AppSettings.setEqualizerBalance(it) },
-                    enabled = enabled,
-                )
-            }
-
-            // A stream that never gets decoded to linear PCM — a passthrough or
-            // offload bitstream — reaches the output as the bytes it arrived
-            // as, and there is no sample for a filter to touch. Said plainly
-            // here rather than left as a dead control, because the alternative
-            // is a screen that responds to every touch and changes no sound.
-            //
-            // This tested `actualEncoding == ENCODING_PCM_FLOAT` for a long
-            // while, which was true of the old pipeline and has been wrong
-            // since the DSP chain moved upstream into [PrecisionAudioSink].
-            // Float output does not affect the equaliser at all; it only drops
-            // Media3's *own* processors, which is a claim about silence
-            // skipping and belongs on that setting, not this screen.
-            if (!outputStatus.dspAvailable) {
-                SettingsGroup(footer = stringResource(R.string.equalizer_bitstream_footer)) {
-                    SettingsRow(
-                        icon = SfIcons.Warning,
-                        title = stringResource(R.string.equalizer_bitstream_title),
-                        subtitle = stringResource(R.string.equalizer_bitstream_subtitle),
-                    )
-                }
-            }
-
         }
 
-        // Outside the dimmed block on purpose: the device's own panel works
-        // whether or not ours is switched on, and greying out a route to
-        // somebody else's equaliser would be claiming ground we do not hold.
+        if (activeTab == 3) {
+            SettingsGroup(
+                header = stringResource(R.string.equalizer_tone),
+                footer = stringResource(
+                    if (focused) R.string.equalizer_focused_footer else R.string.equalizer_broad_footer,
+                ),
+            ) {
+                TonePad(
+                    x = toneX,
+                    y = toneY,
+                    onChange = { newX, newY ->
+                        if (!enabled) MochyAudioLabStore.setEqualizerEnabled(true)
+                        AppSettings.setEqualizerMode(EqualizerMode.DYNAMIC)
+                        AppSettings.setEqualizerTone(newX, newY)
+                    },
+                    enabled = true,
+                )
+                ToneReadout(x = toneX, y = toneY)
+                RowDivider()
+                ChoiceRow(
+                    label = stringResource(R.string.equalizer_broad),
+                    selected = !focused,
+                    onClick = {
+                        AppSettings.setEqualizerMode(EqualizerMode.DYNAMIC)
+                        AppSettings.setEqualizerFocused(false)
+                    },
+                    enabled = true,
+                )
+                RowDivider()
+                ChoiceRow(
+                    label = stringResource(R.string.equalizer_focused),
+                    selected = focused,
+                    onClick = {
+                        AppSettings.setEqualizerMode(EqualizerMode.DYNAMIC)
+                        AppSettings.setEqualizerFocused(true)
+                    },
+                    enabled = true,
+                )
+            }
+        }
+
+        SettingsGroup(
+            header = stringResource(R.string.equalizer_balance),
+            footer = stringResource(R.string.equalizer_balance_footer),
+        ) {
+            BalanceControl(
+                balance = balance,
+                onChange = { AppSettings.setEqualizerBalance(it) },
+                enabled = enabled,
+            )
+        }
+
+        if (!outputStatus.dspAvailable) {
+            SettingsGroup(footer = stringResource(R.string.equalizer_bitstream_footer)) {
+                SettingsRow(
+                    icon = SfIcons.Warning,
+                    title = stringResource(R.string.equalizer_bitstream_title),
+                    subtitle = stringResource(R.string.equalizer_bitstream_subtitle),
+                )
+            }
+        }
+
         SettingsGroup(footer = stringResource(R.string.system_equalizer_footer)) {
             SettingsRow(
                 icon = SfIcons.GraphicEq,
@@ -268,6 +358,37 @@ fun EqualizerScreen(
         }
 
         Spacer(Modifier.height(32.dp))
+    }
+}
+
+@Composable
+private fun equalizerStatusLine(
+    enabled: Boolean,
+    mode: EqualizerMode,
+    eq: MochyEqSettings,
+    customPresets: List<MochyEqPreset>,
+): String {
+    if (!enabled) return stringResource(R.string.mochy_eq_status_off)
+    val correction = eq.correction?.takeIf { eq.correctionEnabled }?.model
+    if (mode == EqualizerMode.DYNAMIC) {
+        val toneLabel = stringResource(R.string.equalizer_tone)
+        return if (correction != null) {
+            stringResource(R.string.mochy_eq_status_on_plus, toneLabel, correction)
+        } else {
+            stringResource(R.string.mochy_eq_status_on, toneLabel)
+        }
+    }
+    val curve = eq.presetId?.let { id ->
+        MochyEqPresets.BuiltIn.firstOrNull { it.id == id }?.let { mochyBuiltInPresetLabel(it) }
+            ?: customPresets.firstOrNull { it.id == id }?.name
+    } ?: stringResource(R.string.eq_preset_custom)
+    return when {
+        eq.isFlat() -> stringResource(R.string.mochy_eq_status_on_flat)
+        correction != null && eq.presetId == MochyEqPresets.FLAT_ID ->
+            stringResource(R.string.mochy_eq_status_on, correction)
+        correction != null ->
+            stringResource(R.string.mochy_eq_status_on_plus, curve, correction)
+        else -> stringResource(R.string.mochy_eq_status_on, curve)
     }
 }
 

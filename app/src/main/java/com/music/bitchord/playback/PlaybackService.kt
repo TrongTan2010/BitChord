@@ -77,6 +77,10 @@ import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import kotlinx.coroutines.guava.future
 import com.music.bitchord.playback.audio.DspChain
+import com.music.bitchord.playback.mochy.MochyAudioLabStore
+import com.music.bitchord.playback.mochy.MochyEightDProcessor
+import com.music.bitchord.playback.mochy.MochyParametricEqProcessor
+import com.music.bitchord.playback.mochy.MochyReverbProcessor
 import com.music.bitchord.playback.cast.CastController
 import com.music.bitchord.playback.cast.CastPlayback
 import com.music.bitchord.playback.cast.CastSink
@@ -675,6 +679,12 @@ class PlaybackService : MediaLibraryService() {
     private val spatialAudioProcessorB = SpatialAudioProcessor()
     private val equalizerProcessorA = EqualizerProcessor()
     private val equalizerProcessorB = EqualizerProcessor()
+    private val parametricEqProcessorA = MochyParametricEqProcessor()
+    private val parametricEqProcessorB = MochyParametricEqProcessor()
+    private val reverbProcessorA = MochyReverbProcessor()
+    private val reverbProcessorB = MochyReverbProcessor()
+    private val eightDProcessorA = MochyEightDProcessor()
+    private val eightDProcessorB = MochyEightDProcessor()
     private val transitionFilterA = TransitionFilterProcessor()
     private val transitionFilterB = TransitionFilterProcessor()
 
@@ -1914,6 +1924,9 @@ class PlaybackService : MediaLibraryService() {
         val exoPlayer = buildPlayer(
             spatialAudioProcessorA,
             equalizerProcessorA,
+            parametricEqProcessorA,
+            reverbProcessorA,
+            eightDProcessorA,
             transitionFilterA,
             loudnessA,
             ownsSession = true,
@@ -1921,6 +1934,9 @@ class PlaybackService : MediaLibraryService() {
         val sparePlayer = buildPlayer(
             spatialAudioProcessorB,
             equalizerProcessorB,
+            parametricEqProcessorB,
+            reverbProcessorB,
+            eightDProcessorB,
             transitionFilterB,
             loudnessB,
             ownsSession = false,
@@ -4201,11 +4217,14 @@ class PlaybackService : MediaLibraryService() {
     private fun buildPlayer(
         spatial: SpatialAudioProcessor,
         equalizer: EqualizerProcessor,
+        parametricEq: MochyParametricEqProcessor,
+        reverb: MochyReverbProcessor,
+        eightD: MochyEightDProcessor,
         filter: TransitionFilterProcessor,
         loudness: LoudnessProcessor,
         ownsSession: Boolean,
     ): ExoPlayer = ExoPlayer.Builder(this)
-        .setRenderersFactory(silenceSkippingRenderers(spatial, equalizer, filter, loudness))
+        .setRenderersFactory(silenceSkippingRenderers(spatial, equalizer, parametricEq, reverb, eightD, filter, loudness))
         .setMediaSourceFactory(requireNotNull(mediaSourceFactory))
         .setLoadControl(farBufferingLoadControl())
         .setAudioAttributes(AUDIO_ATTRIBUTES, /* handleAudioFocus = */ ownsSession)
@@ -7613,6 +7632,9 @@ class PlaybackService : MediaLibraryService() {
     private fun silenceSkippingRenderers(
         spatial: SpatialAudioProcessor,
         equalizer: EqualizerProcessor,
+        parametricEq: MochyParametricEqProcessor,
+        reverb: MochyReverbProcessor,
+        eightD: MochyEightDProcessor,
         transition: TransitionFilterProcessor,
         loudness: LoudnessProcessor,
     ) = object : FfmpegFallbackRenderersFactory(this) {
@@ -7695,7 +7717,15 @@ class PlaybackService : MediaLibraryService() {
             // them for the same reason: it belongs to the listener and
             // the whole session, while the transition filter belongs to
             // one handoff and has to have the last word on it.
-            val dspChain = DspChain(spatial, equalizer, transition, loudness)
+            val dspChain = DspChain(
+                spatial = spatial,
+                equalizer = equalizer,
+                transition = transition,
+                loudness = loudness,
+                parametricEq = parametricEq,
+                reverb = reverb,
+                eightD = eightD,
+            )
             val precision = PrecisionAudioSink(
                 delegate = defaultSink,
                 dspChain = dspChain,
@@ -7949,6 +7979,9 @@ class PlaybackService : MediaLibraryService() {
         val newActive = buildPlayer(
             spatialAudioProcessorA,
             equalizerProcessorA,
+            parametricEqProcessorA,
+            reverbProcessorA,
+            eightDProcessorA,
             transitionFilterA,
             loudnessA,
             ownsSession = true,
@@ -7956,6 +7989,9 @@ class PlaybackService : MediaLibraryService() {
         val newSpare = buildPlayer(
             spatialAudioProcessorB,
             equalizerProcessorB,
+            parametricEqProcessorB,
+            reverbProcessorB,
+            eightDProcessorB,
             transitionFilterB,
             loudnessB,
             ownsSession = false,
@@ -7968,6 +8004,7 @@ class PlaybackService : MediaLibraryService() {
         applySettings(newSpare)
         newActive.repeatMode = repeatMode
         applyEqualizer()
+        applyMochyFx()
         applySpatialAudioEnabled()
         if (items.isNotEmpty()) {
             newActive.setMediaItems(items, index.coerceIn(items.indices), position)
@@ -8180,9 +8217,7 @@ class PlaybackService : MediaLibraryService() {
             // Explicit <Any, _>: these flows have mixed element types, and
             // letting the reified vararg combine() infer T lands on an
             // intersection type. Nothing is read out of the array — the
-            // equaliser reads the settings it wants directly — because seven
-            // sources of one curve is seven chances to destructure them in the
-            // wrong order.
+            // equaliser reads the settings it wants directly.
             combine<Any, Unit>(
                 AppSettings.equalizerEnabled,
                 AppSettings.equalizerMode,
@@ -8191,36 +8226,74 @@ class PlaybackService : MediaLibraryService() {
                 AppSettings.equalizerFocused,
                 AppSettings.equalizerBalance,
                 AppSettings.equalizerBands,
+                MochyAudioLabStore.eq,
             ) { }.collect { applyEqualizer() }
+        }
+        scope.launch {
+            combine(
+                MochyAudioLabStore.reverb,
+                MochyAudioLabStore.eightD,
+            ) { _, _ -> Unit }.collect { applyMochyFx() }
         }
     }
 
     /**
      * Renders the equaliser settings into a curve and hands it to both
-     * processors.
+     * processors (A and B).
      *
-     * Both, and not just the audible one, for the reason [applySettings] gives:
-     * the idle player is the one the next transition starts a song on, and a
-     * blend whose two halves were equalised differently would sweep the curve in
-     * over the crossfade.
+     * In [EqualizerMode.DYNAMIC], BitChord's SVF Tone Pad drives
+     * [equalizerProcessorA]/[equalizerProcessorB] while AutoEQ headphone
+     * correction (if enabled) runs underneath in [parametricEqProcessorA]/[parametricEqProcessorB].
      *
-     * The curve is built here rather than in the processor because working out
-     * the make-up attenuation walks the whole response ([EqCurve]), and the
-     * audio thread is the one place that must not do that.
+     * In [EqualizerMode.MANUAL], Mochy's Parametric EQ (Graph / 10-Band Sweep /
+     * Presets + AutoEQ + Preamp + Balance) drives [parametricEqProcessorA]/[parametricEqProcessorB]
+     * and the legacy SVF processor stays bypassed.
      */
     private fun applyEqualizer() {
         val enabled = AppSettings.equalizerEnabled.value
-        val curve = when (AppSettings.equalizerMode.value) {
-            EqualizerMode.DYNAMIC -> toneCurve(
-                x = AppSettings.equalizerToneX.value,
-                y = AppSettings.equalizerToneY.value,
-                focused = AppSettings.equalizerFocused.value,
-            )
-            EqualizerMode.MANUAL -> manualCurve(AppSettings.equalizerBands.value)
-        }
+        val mode = AppSettings.equalizerMode.value
         val balance = AppSettings.equalizerBalance.value
-        equalizerProcessorA.setTuning(enabled, curve, balance)
-        equalizerProcessorB.setTuning(enabled, curve, balance)
+        val mochySettings = MochyAudioLabStore.eq.value.copy(enabled = enabled)
+
+        if (!enabled) {
+            equalizerProcessorA.setTuning(false, com.music.bitchord.playback.EqCurve.FLAT, 0f)
+            equalizerProcessorB.setTuning(false, com.music.bitchord.playback.EqCurve.FLAT, 0f)
+            parametricEqProcessorA.disable()
+            parametricEqProcessorB.disable()
+            return
+        }
+
+        when (mode) {
+            EqualizerMode.DYNAMIC -> {
+                val curve = toneCurve(
+                    x = AppSettings.equalizerToneX.value,
+                    y = AppSettings.equalizerToneY.value,
+                    focused = AppSettings.equalizerFocused.value,
+                )
+                equalizerProcessorA.setTuning(true, curve, balance)
+                equalizerProcessorB.setTuning(true, curve, balance)
+                val autoEqOnly = MochyAudioLabStore.buildDesign(mochySettings, includeUserCurve = false)
+                parametricEqProcessorA.applyTuning(autoEqOnly, balance = 0f)
+                parametricEqProcessorB.applyTuning(autoEqOnly, balance = 0f)
+            }
+            EqualizerMode.MANUAL -> {
+                equalizerProcessorA.setTuning(false, com.music.bitchord.playback.EqCurve.FLAT, 0f)
+                equalizerProcessorB.setTuning(false, com.music.bitchord.playback.EqCurve.FLAT, 0f)
+                val design = MochyAudioLabStore.buildDesign(mochySettings, includeUserCurve = true)
+                parametricEqProcessorA.applyTuning(design, balance = balance)
+                parametricEqProcessorB.applyTuning(design, balance = balance)
+            }
+        }
+    }
+
+    private fun applyMochyFx() {
+        val rev = MochyAudioLabStore.reverb.value
+        reverbProcessorA.settings = rev
+        reverbProcessorB.settings = rev
+
+        val eightD = MochyAudioLabStore.eightD.value
+        eightDProcessorA.settings = eightD
+        eightDProcessorB.settings = eightD
     }
 
     /**

@@ -1013,6 +1013,7 @@ object AppSettings {
             likedTitle = context.getString(com.music.bitchord.R.string.auto_liked),
         )
         readAll()
+        com.music.bitchord.playback.mochy.MochyAudioLabStore.init(context)
         watchConnection(context)
     }
 
@@ -1496,6 +1497,7 @@ object AppSettings {
     fun setEqualizerEnabled(value: Boolean) {
         equalizerEnabled.value = value
         prefs.edit().putBoolean(KEY_EQ_ENABLED, value).apply()
+        com.music.bitchord.playback.mochy.MochyAudioLabStore.syncEnabledFromAppSettings(value)
     }
 
     fun setEqualizerMode(value: EqualizerMode) {

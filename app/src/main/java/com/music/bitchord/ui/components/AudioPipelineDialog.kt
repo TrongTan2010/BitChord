@@ -184,6 +184,10 @@ fun AudioPipelineDialog(
 
     val eqEnabled by AppSettings.equalizerEnabled.collectAsStateWithLifecycle()
     val eqPreset by AppSettings.equalizerPreset.collectAsStateWithLifecycle()
+    val eqMode by AppSettings.equalizerMode.collectAsStateWithLifecycle()
+    val mochyEq by com.music.bitchord.playback.mochy.MochyAudioLabStore.eq.collectAsStateWithLifecycle()
+    val mochyReverb by com.music.bitchord.playback.mochy.MochyAudioLabStore.reverb.collectAsStateWithLifecycle()
+    val mochyEightD by com.music.bitchord.playback.mochy.MochyAudioLabStore.eightD.collectAsStateWithLifecycle()
     val spatialAudio by AppSettings.spatialAudio.collectAsStateWithLifecycle()
     val loudnessNormalization by AppSettings.loudnessNormalization.collectAsStateWithLifecycle()
 
@@ -401,10 +405,17 @@ fun AudioPipelineDialog(
             val dspRate = outputStatus.actualSampleRateHz ?: pcmRateHz
             val dspRateText = dspRate?.let(::rateText) ?: "—"
             val eqPresetText = if (eqEnabled) {
-                eqPreset.name.lowercase().replace('_', ' ').replaceFirstChar { it.uppercase() }
+                if (eqMode == com.music.bitchord.data.settings.EqualizerMode.DYNAMIC) {
+                    val hp = mochyEq.correction?.takeIf { mochyEq.correctionEnabled }?.model
+                    if (hp != null) "Tone Pad + $hp" else "Tone Pad"
+                } else {
+                    com.music.bitchord.playback.mochy.MochyAudioLabStore.activeSummaryLabel()
+                        ?: eqPreset.name.lowercase().replace('_', ' ').replaceFirstChar { it.uppercase() }
+                }
             } else {
                 "Flat"
             }
+            val mochyFxActive = mochyReverb.enabled || mochyEightD.enabled
             val stereoExpandText = if (spatialAudio) "250%" else "100%"
             val buffersText = outputStatus.bufferSize?.let { size ->
                 val rate = outputStatus.actualSampleRateHz
@@ -469,7 +480,7 @@ fun AudioPipelineDialog(
                         outputExact = outputStatus.outputExact,
                         outputExactDetail = outputStatus.outputExactDetail,
                         loudnessActive = loudnessNormalization && outputStatus.loudnessGainDb != null,
-                        eqActive = eqEnabled,
+                        eqActive = eqEnabled || mochyFxActive,
                         spatialActive = spatialAudio,
                         bluetooth = outputStatus.routeKind == AudioRouting.Kind.BLUETOOTH,
                         bluetoothCodec = outputStatus.bluetoothTelemetry?.codecName,
