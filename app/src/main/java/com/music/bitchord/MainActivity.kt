@@ -6194,7 +6194,48 @@ private fun BitChordApp(
         }
 
         if (showSoundCloudLogin) {
-            BackHandler { showSoundCloudLogin = false }
+            fun completeSoundCloudSignIn(rawToken: String) {
+                val token = rawToken.trim()
+                    .removePrefix("OAuth ")
+                    .removePrefix("oauth ")
+                    .removePrefix("Bearer ")
+                    .removePrefix("bearer ")
+                    .trim()
+                    .trim('"')
+                if (token.isEmpty()) return
+                showSoundCloudLogin = false
+                AppSettings.setSoundcloudAccount(
+                    oauthToken = token,
+                    username = AppSettings.soundcloudUsername.value.ifBlank { "SoundCloud" },
+                    avatarUrl = AppSettings.soundcloudAvatarUrl.value,
+                )
+                scope.launch {
+                    val user = runCatching {
+                        com.music.bitchord.data.soundcloud.SoundCloudApi.fetchCurrentUser(token)
+                    }.getOrNull()
+                    if (user != null) {
+                        AppSettings.setSoundcloudAccount(
+                            oauthToken = token,
+                            username = user.username,
+                            avatarUrl = user.avatarUrl,
+                        )
+                    }
+                    if (homeCatalogSource == com.music.bitchord.data.model.CatalogSource.SOUNDCLOUD) {
+                        viewModel.loadHome()
+                    }
+                }
+            }
+
+            fun dismissSoundCloudLogin() {
+                val harvested = com.music.bitchord.auth.harvestSoundCloudTokenFromCookies()
+                if (harvested != null) {
+                    completeSoundCloudSignIn(harvested)
+                } else {
+                    showSoundCloudLogin = false
+                }
+            }
+
+            BackHandler { dismissSoundCloudLogin() }
             Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                 Column(Modifier.fillMaxSize()) {
                     Row(
@@ -6204,7 +6245,7 @@ private fun BitChordApp(
                             .padding(horizontal = 8.dp, vertical = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        IconButton(onClick = { showSoundCloudLogin = false }) {
+                        IconButton(onClick = { dismissSoundCloudLogin() }) {
                             Icon(
                                 Icons.Rounded.Close,
                                 contentDescription = stringResource(R.string.close),
@@ -6228,22 +6269,7 @@ private fun BitChordApp(
                     }
                     com.music.bitchord.auth.SoundCloudLoginScreen(
                         modifier = Modifier.navigationBarsPadding(),
-                        onConnected = { token ->
-                            showSoundCloudLogin = false
-                            scope.launch {
-                                val user = runCatching {
-                                    com.music.bitchord.data.soundcloud.SoundCloudApi.fetchCurrentUser(token)
-                                }.getOrNull()
-                                AppSettings.setSoundcloudAccount(
-                                    oauthToken = token,
-                                    username = user?.username ?: "SoundCloud",
-                                    avatarUrl = user?.avatarUrl,
-                                )
-                                if (homeCatalogSource == com.music.bitchord.data.model.CatalogSource.SOUNDCLOUD) {
-                                    viewModel.loadHome()
-                                }
-                            }
-                        },
+                        onConnected = { token -> completeSoundCloudSignIn(token) },
                     )
                 }
             }
@@ -6266,18 +6292,31 @@ private fun BitChordApp(
                     androidx.compose.material3.TextButton(
                         onClick = {
                             val token = soundcloudTokenDraft.trim()
+                                .removePrefix("OAuth ")
+                                .removePrefix("oauth ")
+                                .removePrefix("Bearer ")
+                                .removePrefix("bearer ")
+                                .trim()
+                                .trim('"')
                             showSoundCloudTokenDialog = false
                             if (token.isNotEmpty()) {
                                 showSoundCloudLogin = false
+                                AppSettings.setSoundcloudAccount(
+                                    oauthToken = token,
+                                    username = AppSettings.soundcloudUsername.value.ifBlank { "SoundCloud" },
+                                    avatarUrl = AppSettings.soundcloudAvatarUrl.value,
+                                )
                                 scope.launch {
                                     val user = runCatching {
                                         com.music.bitchord.data.soundcloud.SoundCloudApi.fetchCurrentUser(token)
                                     }.getOrNull()
-                                    AppSettings.setSoundcloudAccount(
-                                        oauthToken = token,
-                                        username = user?.username ?: "SoundCloud",
-                                        avatarUrl = user?.avatarUrl,
-                                    )
+                                    if (user != null) {
+                                        AppSettings.setSoundcloudAccount(
+                                            oauthToken = token,
+                                            username = user.username,
+                                            avatarUrl = user.avatarUrl,
+                                        )
+                                    }
                                     if (homeCatalogSource == com.music.bitchord.data.model.CatalogSource.SOUNDCLOUD) {
                                         viewModel.loadHome()
                                     }

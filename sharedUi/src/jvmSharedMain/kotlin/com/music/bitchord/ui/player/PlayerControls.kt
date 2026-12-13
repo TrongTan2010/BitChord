@@ -552,27 +552,21 @@ internal fun BestPartPill(
     val enabled by PlayerSettings.showBestPart.collectAsStateWithLifecycle()
     if (!enabled) return
     val lyricsCount = lyrics?.size ?: 0
-    val start by produceState<Long?>(null, song.videoId, durationMs, lyricsCount) {
+    val window by produceState<BestPartWindow?>(null, song.videoId, durationMs, lyricsCount) {
         value = runCatching {
-            PlayerPlatform.host.bestPartWindow(song, durationMs, lyrics)?.startMs
-                ?: PlayerPlatform.host.bestPartMs(song)
+            PlayerPlatform.host.bestPartWindow(song, durationMs, lyrics)
+                ?: PlayerPlatform.host.bestPartMs(song)?.let { ms ->
+                    BestPartWindow(ms, (ms + 24_000L).let { end -> if (durationMs > 0L) end.coerceAtMost(durationMs) else end })
+                }
         }.getOrNull()
     }
-    // Remembered per track: having been heard is what puts the button away.
-    var heard by remember(song.videoId) { mutableStateOf(false) }
-    val at = start
-    // Read through derivedStateOf, so the pill recomposes as the playhead
-    // crosses the best part, not on every tick of it.
-    val ahead by remember(at, position) {
-        derivedStateOf { at != null && position.positionMs < at - AHEAD_SLACK_MS }
+    val at = window?.startMs
+    val insideBestPart by remember(window, position) {
+        derivedStateOf {
+            val w = window
+            w != null && position.positionMs in w.startMs..w.endMs
+        }
     }
-    val reaching by remember(at, position) {
-        // Only a playhead inside the best part counts as hearing it. Further on
-        // is a reading left over from the last track, or a skip past it, and
-        // the button should come back for a seek to before it.
-        derivedStateOf { at != null && position.positionMs in (at - AHEAD_SLACK_MS)..(at + HEARD_WINDOW_MS) }
-    }
-    LaunchedEffect(reaching) { if (reaching) heard = true }
 
     // Not while Automix is mixing into the next track: what is ahead then is
     // the next song, not this one's best part.
@@ -582,7 +576,7 @@ internal fun BestPartPill(
     val reduceDynamicBlur by PlayerSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
     val autoMixHold = rememberAutoMixFrostHold()
     AnimatedVisibility(
-        visible = at != null && ahead && !heard && !mixing,
+        visible = at != null && !mixing,
         // A fade either way. The room it takes opens and closes around the
         // fade, so the stats over it glide instead of jumping.
         enter = expandVertically(tween(BEST_PART_FADE_MS)) +
@@ -592,7 +586,14 @@ internal fun BestPartPill(
         modifier = modifier,
     ) {
         val shape = CircleShape
-        val label = stringResource(Res.string.best_part)
+        val baseLabel = stringResource(Res.string.best_part)
+        val timeText = at?.let { ms ->
+            val totalSec = (ms / 1000L).coerceAtLeast(0L)
+            val m = totalSec / 60L
+            val s = totalSec % 60L
+            "$m:${s.toString().padStart(2, '0')}"
+        }
+        val label = if (timeText != null) "$baseLabel · $timeText" else baseLabel
         val description = stringResource(Res.string.best_part_description)
         val chrome = LocalPlayerChrome.current
         Box(
@@ -603,7 +604,6 @@ internal fun BestPartPill(
                 .clickable(role = Role.Button) {
                     val target = at ?: return@clickable
                     haptics.play(Haptic.Tap)
-                    heard = true
                     onSeek(target)
                 }
                 .semantics { contentDescription = description },
@@ -614,7 +614,9 @@ internal fun BestPartPill(
                 Modifier
                     .matchParentSize()
                     .vibrantChrome(chrome)
-                    .background(discFill(chrome)),
+                    .background(
+                        if (insideBestPart) Color(0xFFFFD54F).copy(alpha = 0.24f) else discFill(chrome),
+                    ),
             )
             Box(Modifier.matchParentSize().glassRim(shape))
             Row(
@@ -624,7 +626,7 @@ internal fun BestPartPill(
                 Icon(
                     imageVector = BitChordIcons.MusicNote,
                     contentDescription = null,
-                    tint = Color.White,
+                    tint = if (insideBestPart) Color(0xFFFFE082) else Color.White,
                     modifier = Modifier.size(15.dp),
                 )
                 Spacer(Modifier.width(6.dp))

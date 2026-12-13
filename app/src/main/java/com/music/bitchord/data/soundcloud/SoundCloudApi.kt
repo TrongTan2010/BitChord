@@ -145,14 +145,31 @@ open class SoundCloudApiClient(
     open suspend fun fetchCurrentUser(oauthToken: String): SoundCloudUser? =
         withContext(Dispatchers.IO) {
             val token = oauthToken.trim()
+                .removePrefix("OAuth ")
+                .removePrefix("oauth ")
+                .removePrefix("Bearer ")
+                .removePrefix("bearer ")
+                .trim()
+                .trim('"')
             if (token.isEmpty()) return@withContext null
-            val clientId = clientIdManager.getClientId(forceRefresh = false)
-            val querySuffix = if (!clientId.isNullOrBlank()) "?client_id=$clientId" else ""
-            val (code, body) = executeGet(
-                url = "$apiBase/me$querySuffix",
+            val firstClientId = clientIdManager.getClientId(forceRefresh = false)
+            val firstSuffix = if (!firstClientId.isNullOrBlank()) "?client_id=$firstClientId" else ""
+            var (code, body) = executeGet(
+                url = "$apiBase/me$firstSuffix",
                 oauthToken = token,
                 includeOrigin = true,
             )
+            if (code == 401 || code == 403) {
+                val refreshed = clientIdManager.getClientId(forceRefresh = true)
+                val retrySuffix = if (!refreshed.isNullOrBlank()) "?client_id=$refreshed" else ""
+                val retry = executeGet(
+                    url = "$apiBase/me$retrySuffix",
+                    oauthToken = token,
+                    includeOrigin = true,
+                )
+                code = retry.first
+                body = retry.second
+            }
             if (code !in 200..299) return@withContext null
             val obj = runCatching { json.parseToJsonElement(body).jsonObject }.getOrNull() ?: return@withContext null
             val id = obj.long("id") ?: return@withContext null

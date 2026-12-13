@@ -73,8 +73,9 @@ object BestParts {
 
     /**
      * Best-part window `(startMs, endMs)` for seekbar marker + quick jump, using
-     * YouTube Most Replayed heatmap first and falling back to synced lyrics chorus analysis
-     * (works for YouTube Music, SoundCloud, Spotify, and local songs).
+     * YouTube Most Replayed heatmap first, falling back to synced lyrics chorus analysis,
+     * and finally structural drop fallback for full-length tracks (>= 60s) across
+     * YouTube Music, SoundCloud, Spotify, and local songs.
      */
     suspend fun windowFor(
         context: Context,
@@ -91,8 +92,10 @@ object BestParts {
             ?: 0L
         val lines = knownLyrics?.takeIf(EmbeddedLyrics::isSynced)
             ?: syncedLines(context, song, durationMs).orEmpty()
-        val window = BestPart.pickWindow(heat, lines, durationMs) ?: return null
-        windows[song.videoId] = window
+        val (window, source) = BestPart.pickWindowWithFallback(heat, lines, durationMs) ?: return null
+        if (source != BestPartStart.Source.FALLBACK) {
+            windows[song.videoId] = window
+        }
         return window
     }
 

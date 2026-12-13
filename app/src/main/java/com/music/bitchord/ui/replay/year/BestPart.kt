@@ -194,18 +194,31 @@ object BestPart {
         if (durationMs in 1 until MIN_SONG_MS) return null
         val timed = lines.filter { it.timeMs >= 0 && !it.isGap && it.text.isNotBlank() }
         if (timed.size < 4) return null
+        val limit = if (durationMs > 0) durationMs - SKIP_TAIL_MS else Long.MAX_VALUE
+        // Explicit section markers like [Chorus], [Điệp khúc], [Hook], [Drop] when present.
+        val markedIdx = timed.indexOfFirst { line ->
+            line.timeMs >= SKIP_HEAD_MS &&
+                line.timeMs <= limit &&
+                CHORUS_SECTION_REGEX.containsMatchIn(line.text)
+        }
         val keys = timed.map { normalize(it.text) }
         val counts = keys.filter { it.length >= 4 }.groupingBy { it }.eachCount()
-        val most = counts.values.maxOrNull() ?: return null
-        if (most < 2) return null
-        val limit = if (durationMs > 0) durationMs - SKIP_TAIL_MS else Long.MAX_VALUE
-        val first = keys.indices.firstOrNull { i ->
-            counts[keys[i]] == most && timed[i].timeMs >= SKIP_HEAD_MS && timed[i].timeMs <= limit
-        } ?: return null
+        val most = counts.values.maxOrNull() ?: 0
+        val first = if (most >= 2) {
+            keys.indices.firstOrNull { i ->
+                counts[keys[i]] == most && timed[i].timeMs >= SKIP_HEAD_MS && timed[i].timeMs <= limit
+            }
+        } else {
+            null
+        } ?: if (markedIdx >= 0) {
+            (markedIdx + 1).coerceAtMost(timed.lastIndex)
+        } else {
+            return null
+        }
         // Walk back over lines that repeat about as often: they are the same
         // block, and a chorus is heard from its first line, not its hook line.
         var start = first
-        while (start - 1 >= 0) {
+        while (most >= 2 && start - 1 >= 0) {
             val count = counts[keys[start - 1]] ?: 0
             if (count < 2 || count < most - 1) break
             if (timed[start - 1].timeMs < SKIP_HEAD_MS || first - start >= 4) break
@@ -320,7 +333,7 @@ object BestPart {
 
     /**
      * Best-part window `[startMs..endMs]` from YouTube heatmap first, falling back to
-     * synced chorus analysis. Returns null when neither signal is present (never draws a guess marker).
+     * synced chorus analysis. Returns null when neither signal is present.
      */
     fun pickWindow(heat: Heatmap?, lines: List<LyricLine>, durationMs: Long): Pair<Long, Long>? {
         val lineStarts = lines.filter { it.timeMs >= 0 && !it.isGap }.map { it.timeMs }
@@ -339,7 +352,47 @@ object BestPart {
         return null
     }
 
-    private fun normalize(text: String) = text.lowercase().filter { it.isLetterOrDigit() }
+    /**
+     * Best-part window with source attribution:
+     * 1. YouTube Most Replayed heatmap ([BestPartStart.Source.HEATMAP])
+     * 2. Synced lyrics chorus / section marker ([BestPartStart.Source.LYRICS])
+     * 3. Structural drop/chorus fallback for full-length tracks >= [MIN_SONG_MS] ([BestPartStart.Source.FALLBACK])
+     *    so tracks without a heatmap or synced lyrics (SoundCloud remixes, YT Topic audio, instrumentals)
+     *    still offer the seekbar highlight and quick-jump pill.
+     */
+    fun pickWindowWithFallback(
+        heat: Heatmap?,
+        lines: List<LyricLine>,
+        durationMs: Long,
+    ): Pair<Pair<Long, Long>, BestPartStart.Source>? {
+        val lineStarts = lines.filter { it.timeMs >= 0 && !it.isGap }.map { it.timeMs }
+        heat?.let { peakWindow(it, durationMs) }?.let { (rawStart, rawEnd) ->
+            val snappedStart = snap(rawStart, lineStarts)
+            val end = rawEnd.coerceAtLeast(snappedStart + 10_000L)
+                .let { if (durationMs > 0) it.coerceAtMost(durationMs) else it }
+            return (snappedStart to end) to BestPartStart.Source.HEATMAP
+        }
+        chorusWindow(lines, durationMs)?.let { (rawStart, rawEnd) ->
+            val snappedStart = snap(rawStart, lineStarts)
+            val end = rawEnd.coerceAtLeast(snappedStart + 10_000L)
+                .let { if (durationMs > 0) it.coerceAtMost(durationMs) else it }
+            return (snappedStart to end) to BestPartStart.Source.LYRICS
+        }
+        val effectiveDuration = durationMs.takeIf { it > 0 } ?: heat?.durationMs ?: 0L
+        if (effectiveDuration < MIN_SONG_MS) return null
+        val rawFallback = fallbackMs(effectiveDuration)
+        val snappedStart = if (lineStarts.isNotEmpty()) snap(rawFallback, lineStarts) else rawFallback
+        val end = (snappedStart + 24_000L)
+            .coerceAtLeast(snappedStart + 10_000L)
+            .coerceAtMost(effectiveDuration)
+        return if (end > snappedStart) (snappedStart to end) to BestPartStart.Source.FALLBACK else null
+    }
+
+    private val BRACKETED_ADLIB_REGEX = Regex("""\([^)]*\)|\[[^\]]*]""")
+    private val CHORUS_SECTION_REGEX = Regex("""\[(chorus|pre-chorus|hook|drop|điệp\s*khúc|cao\s*trào).*?]""", RegexOption.IGNORE_CASE)
+
+    private fun normalize(text: String) =
+        BRACKETED_ADLIB_REGEX.replace(text, " ").lowercase().filter { it.isLetterOrDigit() }
 
     // ── JSON ────────────────────────────────────────────────────────────────
 

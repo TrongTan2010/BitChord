@@ -14,6 +14,8 @@
     <string name="autoplay_off">Tắt tự động phát</string>
     <string name="autoplay_on">Bật tự động phát</string>
     <string name="autoplay_queue_description">Nhạc tương tự, được chọn để phát tiếp theo</string>
+    <string name="best_part">Đoạn hay nhất</string>
+    <string name="best_part_description">Nhảy tới đoạn hay nhất</string>
     <string name="bit_depth">%1$d-bit</string>
     <string name="cancel">Hủy</string>
     <string name="cast">Cast</string>

@@ -78,4 +78,29 @@ class BestPartDetectorTest {
         )
         assertNull(BestPart.pickWindow(null, shortLines, durationMs = 30_000L))
     }
+
+    @Test
+    fun pickWindowWithFallback_returnsStructuralWindowForFullTrackWithoutHeatmapOrLyrics() {
+        val result = BestPart.pickWindowWithFallback(heat = null, lines = emptyList(), durationMs = 210_000L)
+        assertNotNull(result)
+        val (window, source) = result!!
+        assertEquals(BestPartStart.Source.FALLBACK, source)
+        assertTrue("Fallback start should be >= 20s, was ${window.first}", window.first >= 20_000L)
+        assertTrue("Fallback end should exceed start by >= 10s", window.second - window.first >= 10_000L)
+        assertNull(BestPart.pickWindowWithFallback(heat = null, lines = emptyList(), durationMs = 45_000L))
+    }
+
+    @Test
+    fun chorusWindow_detectsExplicitChorusSectionMarkerAndIgnoresAdlibs() {
+        val lines = listOf(
+            LyricLine(timeMs = 10_000L, text = "Intro line one"),
+            LyricLine(timeMs = 15_000L, text = "Verse line two"),
+            LyricLine(timeMs = 48_000L, text = "[Điệp khúc]"),
+            LyricLine(timeMs = 50_000L, text = "Bay lên giữa bầu trời đêm (oh)"),
+            LyricLine(timeMs = 56_000L, text = "Ánh sáng theo nhịp tim vang lên"),
+        )
+        val window = BestPart.chorusWindow(lines, durationMs = 200_000L)
+        assertNotNull(window)
+        assertEquals(50_000L, window!!.first)
+    }
 }
