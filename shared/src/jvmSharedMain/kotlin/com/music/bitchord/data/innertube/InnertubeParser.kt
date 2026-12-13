@@ -199,7 +199,7 @@ object InnertubeParser {
                 .o("thumbnail").a("thumbnails").best(),
             type = when {
                 "ALBUM" in pageType -> BrowseType.ALBUM
-                "ARTIST" in pageType -> BrowseType.ARTIST
+                "ARTIST" in pageType || "USER_CHANNEL" in pageType || browseId.startsWith("UC") -> BrowseType.ARTIST
                 "PLAYLIST" in pageType -> BrowseType.PLAYLIST
                 else -> BrowseType.OTHER
             },
@@ -965,7 +965,7 @@ object InnertubeParser {
                 .o("thumbnail").a("thumbnails").best(),
             type = when {
                 "ALBUM" in pageType -> BrowseType.ALBUM
-                "ARTIST" in pageType -> BrowseType.ARTIST
+                "ARTIST" in pageType || "USER_CHANNEL" in pageType || browseId.startsWith("UC") -> BrowseType.ARTIST
                 "PLAYLIST" in pageType -> BrowseType.PLAYLIST
                 else -> BrowseType.OTHER
             },
@@ -983,10 +983,10 @@ object InnertubeParser {
     private fun parseArtistRow(renderer: JsonObject?): ShelfItem? {
         if (renderer == null) return null
         val endpoint = renderer.o("navigationEndpoint").o("browseEndpoint")
+        val browseId = endpoint.s("browseId") ?: return null
         val pageType = endpoint.o("browseEndpointContextSupportedConfigs")
             .o("browseEndpointContextMusicConfig").s("pageType").orEmpty()
-        if ("ARTIST" !in pageType) return null
-        val browseId = endpoint.s("browseId") ?: return null
+        if ("ARTIST" !in pageType && "USER_CHANNEL" !in pageType && !browseId.startsWith("UC")) return null
 
         val columns = renderer.a("flexColumns").orEmpty()
         val title = columns.getOrNull(0)

@@ -24,6 +24,9 @@ import okhttp3.RequestBody.Companion.toRequestBody
 /** A Spotify playlist's page id in the detail stack: this plus the playlist id (or [SpotifyLibrary.LIKED_ID]). */
 const val SPOTIFY_PAGE_PREFIX = "spotify:playlist:"
 
+/** A Spotify artist's page id in the detail stack. */
+const val SPOTIFY_ARTIST_PREFIX = "spotify:artist:"
+
 data class SpotifyPlaylist(
     val id: String,
     val name: String,
@@ -38,6 +41,13 @@ data class SpotifyTrack(
     val album: String?,
     val durationMs: Int,
     val imageUrl: String?,
+)
+
+data class SpotifyArtist(
+    val id: String,
+    val name: String,
+    val imageUrl: String?,
+    val followers: Int = 0,
 )
 
 class SpotifyApiException(
@@ -139,6 +149,33 @@ object SpotifyLibrary {
         withAuthRetry { headers ->
             val root = restGet("$restEndpoint/search?q=$encoded&type=track&limit=$safeLimit", headers)
             parseRestSearchTracks(root)
+        }
+    }
+
+    suspend fun searchArtists(query: String, limit: Int = 15): List<SpotifyArtist> = withContext(Dispatchers.IO) {
+        val clean = query.trim()
+        if (clean.isEmpty()) return@withContext emptyList()
+        val encoded = java.net.URLEncoder.encode(clean, "UTF-8")
+        val safeLimit = limit.coerceIn(1, 30)
+        withAuthRetry { headers ->
+            val root = restGet("$restEndpoint/search?q=$encoded&type=artist&limit=$safeLimit", headers)
+            parseRestSearchArtists(root)
+        }
+    }
+
+    suspend fun artistTopTracks(artistId: String): List<SpotifyTrack> = withContext(Dispatchers.IO) {
+        val cleanId = artistId.removePrefix(SPOTIFY_ARTIST_PREFIX).trim()
+        if (cleanId.isEmpty()) return@withContext emptyList()
+        withAuthRetry { headers ->
+            val root = runCatching {
+                restGet("$restEndpoint/artists/$cleanId/top-tracks?market=from_token", headers)
+            }.getOrElse {
+                restGet("$restEndpoint/artists/$cleanId/top-tracks?market=US", headers)
+            }
+            root.arr("tracks").orEmpty().mapNotNull { entry ->
+                val obj = runCatching { entry.jsonObject }.getOrNull() ?: return@mapNotNull null
+                parseRestTrack(obj)
+            }
         }
     }
 
@@ -446,6 +483,28 @@ private fun parseRestTrack(obj: JsonObject): SpotifyTrack? {
         imageUrl = imageUrl,
     )
 }
+
+private fun parseRestSearchArtists(root: JsonObject): List<SpotifyArtist> =
+    root.obj("artists")?.arr("items").orEmpty().mapNotNull { entry ->
+        val obj = runCatching { entry.jsonObject }.getOrNull() ?: return@mapNotNull null
+        val id = obj.str("id")?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+        val name = obj.str("name")?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+        val imageUrl = obj.arr("images").orEmpty()
+            .mapNotNull { img ->
+                val imgObj = runCatching { img.jsonObject }.getOrNull() ?: return@mapNotNull null
+                val url = imgObj.str("url") ?: return@mapNotNull null
+                url to (imgObj.int("width") ?: 0)
+            }
+            .maxByOrNull { it.second }
+            ?.first
+        val followers = obj.obj("followers")?.int("total") ?: 0
+        SpotifyArtist(
+            id = id,
+            name = name,
+            imageUrl = imageUrl,
+            followers = followers,
+        )
+    }
 
 private fun SpotifyTrack.toShelfItem(trackKeyFactory: (String) -> String): com.music.bitchord.data.model.ShelfItem =
     com.music.bitchord.data.model.ShelfItem(

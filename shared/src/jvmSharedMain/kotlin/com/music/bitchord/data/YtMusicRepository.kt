@@ -675,13 +675,20 @@ object YtMusicRepository {
      * is the honest answer to an ambiguous question rather than a wrong one.
      */
     suspend fun findArtistPageId(name: String): Result<String?> = call("artistByName:$name") {
-        if (normalizedArtistName(name).isEmpty()) return@call null
+        val raw = name.trim()
+        if (normalizedArtistName(raw).isEmpty()) return@call null
+        val primary = raw.split(",", "&", " feat. ", " ft. ", " x ", " × ", ignoreCase = true)
+            .firstOrNull()
+            ?.trim()
+            ?.takeIf { normalizedArtistName(it).isNotEmpty() }
+            ?: raw
         val filter = SearchFilter.ARTISTS
-        InnertubeParser.parseSearchPage(Innertube.search(name, filter.params)).rows
+        val candidates = InnertubeParser.parseSearchPage(Innertube.search(primary, filter.params)).rows
             .filterIsInstance<SearchResult.Browse>()
             .map { it.item }
-            .firstOrNull { it.type == BrowseType.ARTIST && isExactArtistMatch(it.title, name) }
-            ?.browseId
+            .filter { it.type == BrowseType.ARTIST }
+        candidates.firstOrNull { isExactArtistMatch(it.title, raw) }?.browseId
+            ?: candidates.firstOrNull { isExactArtistMatch(it.title, primary) }?.browseId
     }
 
     /**

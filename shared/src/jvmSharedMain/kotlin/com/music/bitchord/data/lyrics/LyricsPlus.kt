@@ -31,13 +31,15 @@ import java.util.concurrent.atomic.AtomicReference
 object LyricsPlus {
 
     private val MIRRORS = listOf(
+        "https://lyricsplus.binimum.org",
         "https://lyricsplus.prjktla.my.id",
         "https://lyricsplus.atomix.one",
-        "https://lyricsplus.binimum.org",
         "https://lyricsplus.prjktla.workers.dev",
         "https://lyricsplus-seven.vercel.app",
         "https://lyrics-plus-backend.vercel.app",
     )
+
+    private const val YOULY_PLUS_SOURCES = "apple,lyricsplus,musixmatch,spotify,musixmatch-word"
 
     private val lastGood = AtomicReference<String?>(null)
 
@@ -87,6 +89,7 @@ object LyricsPlus {
         val url = "$host/v2/lyrics/get".toHttpUrl().newBuilder()
             .addQueryParameter("title", title)
             .addQueryParameter("artist", artist)
+            .addQueryParameter("source", YOULY_PLUS_SOURCES)
             .apply {
                 val seconds = durationMs / 1000
                 if (seconds > 0) addQueryParameter("duration", seconds.toString())

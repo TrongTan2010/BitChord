@@ -171,6 +171,7 @@ fun SearchScreen(
     sourceSwitcher: (@Composable () -> Unit)? = null,
     alwaysShowSourceSwitcher: Boolean = false,
     showYouTubeFilters: Boolean = true,
+    availableFilters: List<SearchFilter> = if (showYouTubeFilters) SearchFilter.entries else emptyList(),
 ) {
     val focusRequester = remember { FocusRequester() }
     val focusManager = LocalFocusManager.current
@@ -248,11 +249,12 @@ fun SearchScreen(
             // they stay up for an empty or failed search too, or picking a filter
             // that finds nothing would take away the control needed to leave it.
             // They are YouTube's categories, so the Library/SoundCloud/Spotify sources have none.
-            if (results != null && !suggesting && !searchingLibrary && !searchingAddons && showYouTubeFilters) {
+            if (results != null && !suggesting && !searchingLibrary && !searchingAddons && availableFilters.size > 1) {
+                val activeIndex = availableFilters.indexOf(filter).coerceAtLeast(0)
                 PillSegmentedControl(
-                    options = SearchFilter.entries.map { it.label },
-                    selectedIndex = filter.ordinal,
-                    onSelect = { onFilterChange(SearchFilter.entries[it]) },
+                    options = availableFilters.map { it.label },
+                    selectedIndex = activeIndex,
+                    onSelect = { onFilterChange(availableFilters[it]) },
                     modifier = Modifier.padding(start = PAGE_GUTTER, end = PAGE_GUTTER, bottom = 6.dp),
                 )
             }

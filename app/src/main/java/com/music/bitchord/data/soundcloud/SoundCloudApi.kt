@@ -64,6 +64,46 @@ open class SoundCloudApiClient(
             full.ifEmpty { parsed }
         }
 
+    open suspend fun searchUsers(query: String, limit: Int = 15): List<SoundCloudUser> =
+        withContext(Dispatchers.IO) {
+            val cleanQuery = query.trim()
+            if (cleanQuery.isEmpty()) return@withContext emptyList()
+            val safeLimit = limit.coerceIn(1, 30)
+            val encoded = URLEncoder.encode(cleanQuery, "UTF-8")
+            val (root, _) = apiGetJson("/search/users?q=$encoded&limit=$safeLimit&offset=0", allowOAuth = true)
+            val collection = root.arr("collection") ?: return@withContext emptyList()
+            collection.mapNotNull { element ->
+                val obj = element as? JsonObject ?: return@mapNotNull null
+                val id = obj.long("id") ?: return@mapNotNull null
+                val username = obj.str("username")?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+                val avatar = obj.str("avatar_url")?.replace("-large.", "-t500x500.")
+                SoundCloudUser(
+                    id = id,
+                    username = username,
+                    avatarUrl = avatar,
+                    trackCount = obj.int("track_count") ?: 0,
+                    followersCount = obj.int("followers_count") ?: 0,
+                )
+            }
+        }
+
+    open suspend fun userTracks(
+        userId: String,
+        configId: String = SourceRegistry.builtInConfigId(SourceKind.SOUNDCLOUD),
+        limit: Int = 30,
+    ): List<Song> = withContext(Dispatchers.IO) {
+        val cleanId = userId.removePrefix(SOUNDCLOUD_ARTIST_PREFIX).trim()
+        if (cleanId.isEmpty()) return@withContext emptyList()
+        val safeLimit = limit.coerceIn(1, 50)
+        val (root, _) = apiGetJson("/users/$cleanId/tracks?limit=$safeLimit&offset=0", allowOAuth = true)
+        val collection = root.arr("collection") ?: return@withContext emptyList()
+        val parsed = collection.mapNotNull { element ->
+            (element as? JsonObject)?.let(::parseTrack)
+        }
+        val usable = parsed.filter { !it.isPreviewOnly }.ifEmpty { parsed }
+        with(Companion) { usable.map { it.toSong(configId) } }
+    }
+
     open suspend fun trackDetails(rawId: String): SoundCloudTrack? =
         withContext(Dispatchers.IO) {
             val cleanId = rawId.trim()

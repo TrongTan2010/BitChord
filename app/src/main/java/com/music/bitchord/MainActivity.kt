@@ -3811,6 +3811,16 @@ private fun BitChordApp(
                                 showField = false,
                                 alwaysShowSourceSwitcher = true,
                                 showYouTubeFilters = searchSource == SearchSource.YOUTUBE,
+                                availableFilters = when (searchSource) {
+                                    SearchSource.YOUTUBE -> SearchFilter.entries
+                                    SearchSource.SOUNDCLOUD,
+                                    SearchSource.SPOTIFY -> listOf(
+                                        SearchFilter.ALL,
+                                        SearchFilter.SONGS,
+                                        SearchFilter.ARTISTS,
+                                    )
+                                    else -> emptyList()
+                                },
                                 sourceSwitcher = {
                                     val sourceLabels = SearchSource.entries.map { src ->
                                         when (src) {

@@ -25,6 +25,7 @@ fun normalizedArtistName(raw: String): String =
     Normalizer.normalize(raw, Normalizer.Form.NFD)
         .replace(COMBINING_MARKS, "")
         .lowercase(Locale.ROOT)
+        .replace('đ', 'd')
         .replace(REPEATED_SPACE, " ")
         .trim()
 

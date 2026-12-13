@@ -3,6 +3,9 @@ package com.music.bitchord.data.soundcloud
 /** Page browse prefix for SoundCloud playlists and sets in DetailScreen. */
 const val SOUNDCLOUD_PAGE_PREFIX = "soundcloud:playlist:"
 
+/** Page browse prefix for SoundCloud artists/users in DetailScreen. */
+const val SOUNDCLOUD_ARTIST_PREFIX = "soundcloud:artist:"
+
 data class SoundCloudTrack(
     val rawId: Long,
     val title: String,
@@ -35,4 +38,6 @@ data class SoundCloudUser(
     val id: Long,
     val username: String,
     val avatarUrl: String?,
+    val trackCount: Int = 0,
+    val followersCount: Int = 0,
 )

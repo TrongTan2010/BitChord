@@ -68,8 +68,9 @@
 -keep @kotlinx.serialization.Serializable class com.my.kizzy.** { *; }
 
 # ---- WebView bridges ------------------------------------------------------------
-# PoToken minting and the Spotify token page call back into these from JavaScript.
+# PoToken minting, SoundCloud login, and the Spotify token page call back into these from JavaScript.
 -keep class com.music.bitchord.data.canvas.SpotifyToken$** { *; }
+-keep class com.music.bitchord.auth.SoundCloudAuthBridge { *; }
 -keepclassmembers class * {
     @android.webkit.JavascriptInterface <methods>;
 }

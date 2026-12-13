@@ -52,6 +52,7 @@ import com.music.bitchord.auth.WebSessionMode
 import com.music.bitchord.auth.BrowserSession
 import com.music.bitchord.data.model.Account
 import com.music.bitchord.data.model.AccountChannel
+import com.music.bitchord.data.model.BrowseItem
 import com.music.bitchord.data.model.BrowseType
 import com.music.bitchord.data.model.DetailPage
 import com.music.bitchord.data.model.HomeShelf
@@ -2422,6 +2423,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun setSearchSource(source: SearchSource) {
         if (_searchSource.value == source) return
         _searchSource.value = source
+        if (source == SearchSource.SOUNDCLOUD || source == SearchSource.SPOTIFY) {
+            if (_filter.value !in setOf(SearchFilter.ALL, SearchFilter.SONGS, SearchFilter.ARTISTS)) {
+                _filter.value = SearchFilter.ALL
+            }
+        }
         _suggestions.value = emptyList()
         _typeaheadResults.value = emptyList()
         _searchScrollReset.value += 1
@@ -2497,10 +2503,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         query: String,
         filter: SearchFilter,
         source: SearchSource = _searchSource.value,
-    ): String {
-        val scope = if (source == SearchSource.YOUTUBE) filter.name else "TRACKS"
-        return "${source.name}:$scope:$query"
-    }
+    ): String = "${source.name}:${filter.name}:$query"
 
     /**
      * The results of the longest earlier query this one starts with — near
@@ -2511,8 +2514,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         filter: SearchFilter,
         source: SearchSource = _searchSource.value,
     ): List<SearchResult>? {
-        val scope = if (source == SearchSource.YOUTUBE) filter.name else "TRACKS"
-        val prefix = "${source.name}:$scope:"
+        val prefix = "${source.name}:${filter.name}:"
         return searchCache.snapshot()
             .filterKeys { it.startsWith(prefix) && query.startsWith(it.removePrefix(prefix), true) }
             .maxByOrNull { it.key.length }
@@ -2584,12 +2586,51 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     SearchSource.SOUNDCLOUD -> {
                         val configId = SourceRegistry.builtInConfigId(SourceKind.SOUNDCLOUD)
                         runCatching {
-                            val tracks = com.music.bitchord.data.soundcloud.SoundCloudApi.searchTracks(
-                                request.query,
-                                limit = 30,
-                            )
-                            val rows = with(com.music.bitchord.data.soundcloud.SoundCloudApiClient.Companion) {
-                                tracks.map { track -> SearchResult.Track(track.toSong(configId)) }
+                            fun toArtistRow(user: com.music.bitchord.data.soundcloud.SoundCloudUser): SearchResult.Browse {
+                                val meta = buildList {
+                                    add(text(R.string.artist))
+                                    if (user.trackCount > 0) add("${user.trackCount} tracks")
+                                }.joinToString(" · ")
+                                return SearchResult.Browse(
+                                    BrowseItem(
+                                        browseId = com.music.bitchord.data.soundcloud.SOUNDCLOUD_ARTIST_PREFIX + user.id,
+                                        title = user.username,
+                                        subtitle = meta,
+                                        thumbnailUrl = user.avatarUrl,
+                                        type = BrowseType.ARTIST,
+                                    ),
+                                )
+                            }
+                            val rows: List<SearchResult> = when (request.filter) {
+                                SearchFilter.ARTISTS -> {
+                                    com.music.bitchord.data.soundcloud.SoundCloudApi
+                                        .searchUsers(request.query, limit = 20)
+                                        .map(::toArtistRow)
+                                }
+                                SearchFilter.SONGS -> {
+                                    val tracks = com.music.bitchord.data.soundcloud.SoundCloudApi
+                                        .searchTracks(request.query, limit = 30)
+                                    with(com.music.bitchord.data.soundcloud.SoundCloudApiClient.Companion) {
+                                        tracks.map { track -> SearchResult.Track(track.toSong(configId)) }
+                                    }
+                                }
+                                else -> coroutineScope {
+                                    val artistsDeferred = async {
+                                        runCatching {
+                                            com.music.bitchord.data.soundcloud.SoundCloudApi
+                                                .searchUsers(request.query, limit = 8)
+                                                .map(::toArtistRow)
+                                        }.getOrDefault(emptyList())
+                                    }
+                                    val tracksDeferred = async {
+                                        val tracks = com.music.bitchord.data.soundcloud.SoundCloudApi
+                                            .searchTracks(request.query, limit = 25)
+                                        with(com.music.bitchord.data.soundcloud.SoundCloudApiClient.Companion) {
+                                            tracks.map { track -> SearchResult.Track(track.toSong(configId)) }
+                                        }
+                                    }
+                                    tracksDeferred.await() + artistsDeferred.await()
+                                }
                             }
                             YtMusicRepository.SearchPage(rows = rows, continuation = null)
                         }
@@ -2603,18 +2644,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                         }
                         val configId = SourceRegistry.builtInConfigId(SourceKind.SPOTIFY)
                         runCatching {
-                            val tracks = com.music.bitchord.data.spotify.SpotifyLibrary.searchTracks(
-                                request.query,
-                                limit = 30,
-                            )
-                            val rows = tracks.map { track ->
+                            fun toTrackRow(track: com.music.bitchord.data.spotify.SpotifyTrack): SearchResult.Track {
                                 val sec = track.durationMs / 1000
                                 val durationText = if (sec > 0) {
                                     String.format(Locale.US, "%d:%02d", sec / 60, sec % 60)
                                 } else {
                                     null
                                 }
-                                SearchResult.Track(
+                                return SearchResult.Track(
                                     Song(
                                         videoId = SourceRegistry.trackKey(configId, track.id),
                                         title = track.title,
@@ -2624,6 +2661,44 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                                         albumName = track.album,
                                     ),
                                 )
+                            }
+                            fun toArtistRow(artist: com.music.bitchord.data.spotify.SpotifyArtist): SearchResult.Browse {
+                                return SearchResult.Browse(
+                                    BrowseItem(
+                                        browseId = com.music.bitchord.data.spotify.SPOTIFY_ARTIST_PREFIX + artist.id,
+                                        title = artist.name,
+                                        subtitle = text(R.string.artist),
+                                        thumbnailUrl = artist.imageUrl,
+                                        type = BrowseType.ARTIST,
+                                    ),
+                                )
+                            }
+                            val rows: List<SearchResult> = when (request.filter) {
+                                SearchFilter.ARTISTS -> {
+                                    com.music.bitchord.data.spotify.SpotifyLibrary
+                                        .searchArtists(request.query, limit = 20)
+                                        .map(::toArtistRow)
+                                }
+                                SearchFilter.SONGS -> {
+                                    com.music.bitchord.data.spotify.SpotifyLibrary
+                                        .searchTracks(request.query, limit = 30)
+                                        .map(::toTrackRow)
+                                }
+                                else -> coroutineScope {
+                                    val artistsDeferred = async {
+                                        runCatching {
+                                            com.music.bitchord.data.spotify.SpotifyLibrary
+                                                .searchArtists(request.query, limit = 8)
+                                                .map(::toArtistRow)
+                                        }.getOrDefault(emptyList())
+                                    }
+                                    val tracksDeferred = async {
+                                        com.music.bitchord.data.spotify.SpotifyLibrary
+                                            .searchTracks(request.query, limit = 25)
+                                            .map(::toTrackRow)
+                                    }
+                                    tracksDeferred.await() + artistsDeferred.await()
+                                }
                             }
                             YtMusicRepository.SearchPage(rows = rows, continuation = null)
                         }
@@ -3027,6 +3102,90 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    private fun openSoundCloudArtistPage(
+        browseId: String,
+        title: String,
+        subtitle: String,
+        thumbnailUrl: String?,
+    ) {
+        _detailStack.value += DetailPage(
+            browseId = browseId,
+            title = title,
+            subtitle = subtitle,
+            thumbnailUrl = thumbnailUrl,
+            songs = UiState.Loading,
+            type = BrowseType.ARTIST,
+        )
+        viewModelScope.launch {
+            val state = runCatching {
+                com.music.bitchord.data.soundcloud.SoundCloudApi.userTracks(browseId)
+            }.fold(
+                onSuccess = { tracks ->
+                    if (tracks.isEmpty()) UiState.Error(text(R.string.no_tracks_here))
+                    else UiState.Success(tracks)
+                },
+                onFailure = { failure -> UiState.Error(failure.friendly()) },
+            )
+            _detailStack.value = _detailStack.value.map { page ->
+                if (page.browseId == browseId && page.songs is UiState.Loading) {
+                    page.copy(songs = state)
+                } else {
+                    page
+                }
+            }
+        }
+    }
+
+    private fun openSpotifyArtistPage(
+        browseId: String,
+        title: String,
+        subtitle: String,
+        thumbnailUrl: String?,
+    ) {
+        val configId = SourceRegistry.builtInConfigId(SourceKind.SPOTIFY)
+        _detailStack.value += DetailPage(
+            browseId = browseId,
+            title = title,
+            subtitle = subtitle,
+            thumbnailUrl = thumbnailUrl,
+            songs = UiState.Loading,
+            type = BrowseType.ARTIST,
+        )
+        viewModelScope.launch {
+            val state = runCatching {
+                com.music.bitchord.data.spotify.SpotifyLibrary.artistTopTracks(browseId).map { track ->
+                    val sec = track.durationMs / 1000
+                    val durationText = if (sec > 0) {
+                        String.format(Locale.US, "%d:%02d", sec / 60, sec % 60)
+                    } else {
+                        null
+                    }
+                    Song(
+                        videoId = SourceRegistry.trackKey(configId, track.id),
+                        title = track.title,
+                        artist = track.artist,
+                        thumbnailUrl = track.imageUrl,
+                        durationText = durationText,
+                        albumName = track.album,
+                    )
+                }
+            }.fold(
+                onSuccess = { tracks ->
+                    if (tracks.isEmpty()) UiState.Error(text(R.string.no_tracks_here))
+                    else UiState.Success(tracks)
+                },
+                onFailure = { failure -> UiState.Error(failure.friendly()) },
+            )
+            _detailStack.value = _detailStack.value.map { page ->
+                if (page.browseId == browseId && page.songs is UiState.Loading) {
+                    page.copy(songs = state)
+                } else {
+                    page
+                }
+            }
+        }
+    }
+
     fun openDetail(
         browseId: String,
         title: String,
@@ -3047,8 +3206,16 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             openSpotifyPage(browseId, title, subtitle, thumbnailUrl)
             return
         }
+        if (browseId.startsWith(com.music.bitchord.data.spotify.SPOTIFY_ARTIST_PREFIX)) {
+            openSpotifyArtistPage(browseId, title, subtitle, thumbnailUrl)
+            return
+        }
         if (browseId.startsWith(com.music.bitchord.data.soundcloud.SOUNDCLOUD_PAGE_PREFIX)) {
             openSoundCloudPage(browseId, title, subtitle, thumbnailUrl)
+            return
+        }
+        if (browseId.startsWith(com.music.bitchord.data.soundcloud.SOUNDCLOUD_ARTIST_PREFIX)) {
+            openSoundCloudArtistPage(browseId, title, subtitle, thumbnailUrl)
             return
         }
         val resolved = browseTypeOf(browseId, type)

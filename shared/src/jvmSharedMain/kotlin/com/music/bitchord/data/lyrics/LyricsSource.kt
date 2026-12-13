@@ -61,8 +61,8 @@ enum class LyricsSource(
         wordSynced = true,
     ),
     LYRICS_PLUS(
-        label = "LyricsPlus",
-        detail = "Syllable by syllable, on community mirrors",
+        label = "YouLyPlus",
+        detail = "YouLy+ / LyricsPlus word-by-word synced lyrics",
         wordSynced = true,
     ),
     SIMP_MUSIC(
