@@ -3816,11 +3816,17 @@ private fun BitChordApp(
                                 showYouTubeFilters = searchSource == SearchSource.YOUTUBE,
                                 availableFilters = when (searchSource) {
                                     SearchSource.YOUTUBE -> SearchFilter.entries
-                                    SearchSource.SOUNDCLOUD,
+                                    SearchSource.SOUNDCLOUD -> listOf(
+                                        SearchFilter.ALL,
+                                        SearchFilter.SONGS,
+                                        SearchFilter.ARTISTS,
+                                    )
                                     SearchSource.SPOTIFY -> listOf(
                                         SearchFilter.ALL,
                                         SearchFilter.SONGS,
                                         SearchFilter.ARTISTS,
+                                        SearchFilter.ALBUMS,
+                                        SearchFilter.PLAYLISTS,
                                     )
                                     else -> emptyList()
                                 },

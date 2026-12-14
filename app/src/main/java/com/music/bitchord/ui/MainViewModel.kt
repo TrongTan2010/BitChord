@@ -2508,8 +2508,19 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun setSearchSource(source: SearchSource) {
         if (_searchSource.value == source) return
         _searchSource.value = source
-        if (source == SearchSource.SOUNDCLOUD || source == SearchSource.SPOTIFY) {
+        if (source == SearchSource.SOUNDCLOUD) {
             if (_filter.value !in setOf(SearchFilter.ALL, SearchFilter.SONGS, SearchFilter.ARTISTS)) {
+                _filter.value = SearchFilter.ALL
+            }
+        } else if (source == SearchSource.SPOTIFY) {
+            if (_filter.value !in setOf(
+                    SearchFilter.ALL,
+                    SearchFilter.SONGS,
+                    SearchFilter.ARTISTS,
+                    SearchFilter.ALBUMS,
+                    SearchFilter.PLAYLISTS,
+                )
+            ) {
                 _filter.value = SearchFilter.ALL
             }
         }
@@ -2758,6 +2769,30 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                                     ),
                                 )
                             }
+                            fun toAlbumRow(album: com.music.bitchord.data.spotify.SpotifyAlbum): SearchResult.Browse {
+                                val sub = listOfNotNull(album.artist.takeIf { it.isNotBlank() }, album.year?.toString())
+                                    .joinToString(" · ")
+                                return SearchResult.Browse(
+                                    BrowseItem(
+                                        browseId = com.music.bitchord.data.spotify.SPOTIFY_ALBUM_PREFIX + album.id,
+                                        title = album.name,
+                                        subtitle = sub.ifBlank { text(R.string.albums) },
+                                        thumbnailUrl = album.imageUrl,
+                                        type = BrowseType.ALBUM,
+                                    ),
+                                )
+                            }
+                            fun toPlaylistRow(playlist: com.music.bitchord.data.spotify.SpotifyPlaylist): SearchResult.Browse {
+                                return SearchResult.Browse(
+                                    BrowseItem(
+                                        browseId = SPOTIFY_PAGE_PREFIX + playlist.id,
+                                        title = playlist.name,
+                                        subtitle = playlist.owner?.takeIf { it.isNotBlank() } ?: "Spotify",
+                                        thumbnailUrl = playlist.imageUrl,
+                                        type = BrowseType.PLAYLIST,
+                                    ),
+                                )
+                            }
                             val rows: List<SearchResult> = when (request.filter) {
                                 SearchFilter.ARTISTS -> {
                                     com.music.bitchord.data.spotify.SpotifyLibrary
@@ -2769,20 +2804,47 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                                         .searchTracks(request.query, limit = 30)
                                         .map(::toTrackRow)
                                 }
+                                SearchFilter.ALBUMS -> {
+                                    com.music.bitchord.data.spotify.SpotifyLibrary
+                                        .searchAlbums(request.query, limit = 20)
+                                        .map(::toAlbumRow)
+                                }
+                                SearchFilter.PLAYLISTS -> {
+                                    com.music.bitchord.data.spotify.SpotifyLibrary
+                                        .searchPlaylists(request.query, limit = 20)
+                                        .map(::toPlaylistRow)
+                                }
                                 else -> coroutineScope {
+                                    val tracksDeferred = async {
+                                        com.music.bitchord.data.spotify.SpotifyLibrary
+                                            .searchTracks(request.query, limit = 20)
+                                            .map(::toTrackRow)
+                                    }
                                     val artistsDeferred = async {
                                         runCatching {
                                             com.music.bitchord.data.spotify.SpotifyLibrary
-                                                .searchArtists(request.query, limit = 8)
+                                                .searchArtists(request.query, limit = 6)
                                                 .map(::toArtistRow)
                                         }.getOrDefault(emptyList())
                                     }
-                                    val tracksDeferred = async {
-                                        com.music.bitchord.data.spotify.SpotifyLibrary
-                                            .searchTracks(request.query, limit = 25)
-                                            .map(::toTrackRow)
+                                    val albumsDeferred = async {
+                                        runCatching {
+                                            com.music.bitchord.data.spotify.SpotifyLibrary
+                                                .searchAlbums(request.query, limit = 6)
+                                                .map(::toAlbumRow)
+                                        }.getOrDefault(emptyList())
                                     }
-                                    tracksDeferred.await() + artistsDeferred.await()
+                                    val playlistsDeferred = async {
+                                        runCatching {
+                                            com.music.bitchord.data.spotify.SpotifyLibrary
+                                                .searchPlaylists(request.query, limit = 6)
+                                                .map(::toPlaylistRow)
+                                        }.getOrDefault(emptyList())
+                                    }
+                                    tracksDeferred.await() +
+                                        artistsDeferred.await() +
+                                        albumsDeferred.await() +
+                                        playlistsDeferred.await()
                                 }
                             }
                             YtMusicRepository.SearchPage(rows = rows, continuation = null)

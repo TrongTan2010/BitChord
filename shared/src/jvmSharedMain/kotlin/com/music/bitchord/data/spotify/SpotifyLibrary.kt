@@ -58,6 +58,14 @@ data class SpotifyArtist(
     val followers: Int = 0,
 )
 
+data class SpotifyAlbum(
+    val id: String,
+    val name: String,
+    val artist: String,
+    val year: Int? = null,
+    val imageUrl: String?,
+)
+
 class SpotifyApiException(
     val statusCode: Int,
     override val message: String,
@@ -87,15 +95,20 @@ object SpotifyLibrary {
     internal var httpClientProvider: () -> okhttp3.OkHttpClient = { Http.client }
 
     @Volatile
-    internal var gqlEndpoint: String = "https://api-partner.spotify.com/pathfinder/v2/query"
+    internal var gqlEndpoint: String = DEFAULT_GQL_ENDPOINT
 
     @Volatile
-    internal var restEndpoint: String = "https://api.spotify.com/v1"
+    internal var restEndpoint: String = DEFAULT_REST_ENDPOINT
 
-    private const val GQL = "https://api-partner.spotify.com/pathfinder/v2/query"
+    private const val DEFAULT_GQL_ENDPOINT = "https://api-partner.spotify.com/pathfinder/v2/query"
+    private const val DEFAULT_REST_ENDPOINT = "https://api.spotify.com/v1"
     private const val HOME = "b15801631eddd11480e2ffff75f2e7e68678c3f2fa4e9893829ee6b7dff1ff0b"
     private const val GET_ALBUM = "0b6ce3511e1b02e4a40fa95440f992acbe85080eb308af9194322d708fc1914f"
     private const val ARTIST_OVERVIEW = "eafb1620d783ece118e72fbfede2b0064483e029d3c1aafafa1c2de0e25a89e7"
+    private const val SEARCH_TRACKS = "b02683192a98dde7966b5e6655a79eeb62713eab703eda9902c932818dd52751"
+    private const val SEARCH_ARTISTS = "7bf95d754fdbe32c8b161fbbe54d1ae50974900df4dce4c8f1afcbcad153224d"
+    private const val SEARCH_ALBUMS = "202cb3305e31e5a0767ba7925f28bd728cf8f8b0217e6da43909056071cd70e9"
+    private const val SEARCH_PLAYLISTS = "d520014e748f9ea44f7707d8df1819867ac1205e8b7f3e28f22fe5fc858921b1"
     private const val LIBRARY = "83c39c86ce0bd2f045ba068154ef1bf7a75483951fa1c7f1bf28a77b9540f38c"
     private const val LIBRARY_LEGACY = "973e511ca44261fda7eebac8b653155e7caee3675abb4fb110cc1b8c78b091c3"
     private const val PLAYLIST = "9d10e82a075b6d371a5a8161fc8b1b802ca55971d52bb79d127a0251a432c57e"
@@ -155,12 +168,39 @@ object SpotifyLibrary {
         collected
     }
 
+    private fun searchVariables(query: String, limit: Int): JsonObject = buildJsonObject {
+        put("searchTerm", query)
+        put("offset", 0)
+        put("limit", limit)
+        put("numberOfTopResults", 20)
+        put("includeAudiobooks", false)
+        put("includePreReleases", false)
+        put("includeAlbumPreReleases", false)
+        put("includeAuthors", false)
+        put("includeEpisodeContentRatingsV2", false)
+    }
+
+    private fun preferPathfinderForSearch(): Boolean =
+        restEndpoint == DEFAULT_REST_ENDPOINT || gqlEndpoint != DEFAULT_GQL_ENDPOINT
+
     suspend fun searchTracks(query: String, limit: Int = 25): List<SpotifyTrack> = withContext(Dispatchers.IO) {
         val clean = query.trim()
         if (clean.isEmpty()) return@withContext emptyList()
-        val encoded = java.net.URLEncoder.encode(clean, "UTF-8")
         val safeLimit = limit.coerceIn(1, 50)
         withAuthRetry { headers ->
+            if (preferPathfinderForSearch()) {
+                val gqlResult = try {
+                    val root = gql("searchTracks", SEARCH_TRACKS, searchVariables(clean, safeLimit), headers)
+                    if (root.obj("data")?.obj("searchV2") != null) parseGqlSearchTracks(root) else null
+                } catch (e: SpotifyApiException) {
+                    if (e.statusCode == 401) throw e
+                    null
+                } catch (_: Exception) {
+                    null
+                }
+                if (gqlResult != null) return@withAuthRetry gqlResult
+            }
+            val encoded = java.net.URLEncoder.encode(clean, "UTF-8")
             val root = restGet("$restEndpoint/search?q=$encoded&type=track&limit=$safeLimit", headers)
             parseRestSearchTracks(root)
         }
@@ -169,11 +209,69 @@ object SpotifyLibrary {
     suspend fun searchArtists(query: String, limit: Int = 15): List<SpotifyArtist> = withContext(Dispatchers.IO) {
         val clean = query.trim()
         if (clean.isEmpty()) return@withContext emptyList()
-        val encoded = java.net.URLEncoder.encode(clean, "UTF-8")
         val safeLimit = limit.coerceIn(1, 30)
         withAuthRetry { headers ->
+            if (preferPathfinderForSearch()) {
+                val gqlResult = try {
+                    val root = gql("searchArtists", SEARCH_ARTISTS, searchVariables(clean, safeLimit), headers)
+                    if (root.obj("data")?.obj("searchV2") != null) parseGqlSearchArtists(root) else null
+                } catch (e: SpotifyApiException) {
+                    if (e.statusCode == 401) throw e
+                    null
+                } catch (_: Exception) {
+                    null
+                }
+                if (gqlResult != null) return@withAuthRetry gqlResult
+            }
+            val encoded = java.net.URLEncoder.encode(clean, "UTF-8")
             val root = restGet("$restEndpoint/search?q=$encoded&type=artist&limit=$safeLimit", headers)
             parseRestSearchArtists(root)
+        }
+    }
+
+    suspend fun searchAlbums(query: String, limit: Int = 15): List<SpotifyAlbum> = withContext(Dispatchers.IO) {
+        val clean = query.trim()
+        if (clean.isEmpty()) return@withContext emptyList()
+        val safeLimit = limit.coerceIn(1, 30)
+        withAuthRetry { headers ->
+            if (preferPathfinderForSearch()) {
+                val gqlResult = try {
+                    val root = gql("searchAlbums", SEARCH_ALBUMS, searchVariables(clean, safeLimit), headers)
+                    if (root.obj("data")?.obj("searchV2") != null) parseGqlSearchAlbums(root) else null
+                } catch (e: SpotifyApiException) {
+                    if (e.statusCode == 401) throw e
+                    null
+                } catch (_: Exception) {
+                    null
+                }
+                if (gqlResult != null) return@withAuthRetry gqlResult
+            }
+            val encoded = java.net.URLEncoder.encode(clean, "UTF-8")
+            val root = restGet("$restEndpoint/search?q=$encoded&type=album&limit=$safeLimit", headers)
+            parseRestSearchAlbums(root)
+        }
+    }
+
+    suspend fun searchPlaylists(query: String, limit: Int = 15): List<SpotifyPlaylist> = withContext(Dispatchers.IO) {
+        val clean = query.trim()
+        if (clean.isEmpty()) return@withContext emptyList()
+        val safeLimit = limit.coerceIn(1, 30)
+        withAuthRetry { headers ->
+            if (preferPathfinderForSearch()) {
+                val gqlResult = try {
+                    val root = gql("searchPlaylists", SEARCH_PLAYLISTS, searchVariables(clean, safeLimit), headers)
+                    if (root.obj("data")?.obj("searchV2") != null) parseGqlSearchPlaylists(root) else null
+                } catch (e: SpotifyApiException) {
+                    if (e.statusCode == 401) throw e
+                    null
+                } catch (_: Exception) {
+                    null
+                }
+                if (gqlResult != null) return@withAuthRetry gqlResult
+            }
+            val encoded = java.net.URLEncoder.encode(clean, "UTF-8")
+            val root = restGet("$restEndpoint/search?q=$encoded&type=playlist&limit=$safeLimit", headers)
+            parseRestSearchPlaylists(root)
         }
     }
 
@@ -966,6 +1064,121 @@ private fun largestImageFromSources(sources: JsonArray?): String? =
         val url = obj.str("url") ?: return@mapNotNull null
         url to (obj.int("width") ?: 0)
     }?.maxByOrNull { it.second }?.first
+
+internal fun parseGqlSearchTracks(root: JsonObject): List<SpotifyTrack> {
+    val items = root.obj("data")?.obj("searchV2")?.obj("tracksV2")?.arr("items").orEmpty()
+    return items.mapNotNull { entry ->
+        val obj = runCatching { entry.jsonObject }.getOrNull() ?: return@mapNotNull null
+        val data = obj.obj("item")?.obj("data") ?: obj.obj("data") ?: return@mapNotNull null
+        val typeName = data.str("__typename")
+        if (typeName != null && !typeName.contains("Track", ignoreCase = true)) return@mapNotNull null
+        val title = data.str("name")?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+        val id = (data.str("uri") ?: data.str("_uri"))?.substringAfterLast(":")?.takeIf { it.isNotBlank() }
+            ?: data.str("id")?.takeIf { it.isNotBlank() }
+            ?: return@mapNotNull null
+        val artist = gqlArtists(data.obj("artists")).ifBlank { "Unknown Artist" }
+        val album = data.obj("albumOfTrack")
+        val art = largestImageFromSources(album?.obj("coverArt")?.arr("sources"))
+        val durationMs = data.obj("duration")?.int("totalMilliseconds") ?: 0
+        SpotifyTrack(
+            id = id,
+            title = title,
+            artist = artist,
+            album = album?.str("name"),
+            durationMs = durationMs,
+            imageUrl = art,
+        )
+    }
+}
+
+internal fun parseGqlSearchArtists(root: JsonObject): List<SpotifyArtist> {
+    val items = root.obj("data")?.obj("searchV2")?.obj("artists")?.arr("items").orEmpty()
+    return items.mapNotNull { entry ->
+        val obj = runCatching { entry.jsonObject }.getOrNull() ?: return@mapNotNull null
+        val data = obj.obj("data") ?: obj.obj("item")?.obj("data") ?: return@mapNotNull null
+        val typeName = data.str("__typename")
+        if (typeName != null && !typeName.contains("Artist", ignoreCase = true)) return@mapNotNull null
+        val id = (data.str("uri") ?: data.str("_uri"))?.substringAfterLast(":")?.takeIf { it.isNotBlank() }
+            ?: data.str("id")?.takeIf { it.isNotBlank() }
+            ?: return@mapNotNull null
+        val name = (data.obj("profile")?.str("name") ?: data.str("name"))?.takeIf { it.isNotBlank() }
+            ?: return@mapNotNull null
+        val art = largestImageFromSources(data.obj("visuals")?.obj("avatarImage")?.arr("sources"))
+        SpotifyArtist(id = id, name = name, imageUrl = art)
+    }
+}
+
+internal fun parseGqlSearchAlbums(root: JsonObject): List<SpotifyAlbum> {
+    val items = root.obj("data")?.obj("searchV2")?.obj("albumsV2")?.arr("items").orEmpty()
+    return items.mapNotNull { entry ->
+        val obj = runCatching { entry.jsonObject }.getOrNull() ?: return@mapNotNull null
+        val data = obj.obj("data") ?: obj.obj("item")?.obj("data") ?: return@mapNotNull null
+        val typeName = data.str("__typename")
+        if (typeName != null && !typeName.contains("Album", ignoreCase = true)) return@mapNotNull null
+        val id = (data.str("uri") ?: data.str("_uri"))?.substringAfterLast(":")?.takeIf { it.isNotBlank() }
+            ?: data.str("id")?.takeIf { it.isNotBlank() }
+            ?: return@mapNotNull null
+        val name = data.str("name")?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+        val artist = gqlArtists(data.obj("artists")).ifBlank { "Spotify" }
+        val year = data.obj("date")?.int("year")
+        val art = largestImageFromSources(data.obj("coverArt")?.arr("sources"))
+        SpotifyAlbum(id = id, name = name, artist = artist, year = year, imageUrl = art)
+    }
+}
+
+internal fun parseGqlSearchPlaylists(root: JsonObject): List<SpotifyPlaylist> {
+    val items = root.obj("data")?.obj("searchV2")?.obj("playlists")?.arr("items").orEmpty()
+    return items.mapNotNull { entry ->
+        val obj = runCatching { entry.jsonObject }.getOrNull() ?: return@mapNotNull null
+        val data = obj.obj("data") ?: obj.obj("item")?.obj("data") ?: return@mapNotNull null
+        val typeName = data.str("__typename")
+        if (typeName != null && !typeName.contains("Playlist", ignoreCase = true)) return@mapNotNull null
+        val id = (data.str("uri") ?: data.str("_uri"))?.substringAfterLast(":")?.takeIf { it.isNotBlank() }
+            ?: data.str("id")?.takeIf { it.isNotBlank() }
+            ?: return@mapNotNull null
+        val name = data.str("name")?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+        val owner = data.obj("ownerV2")?.obj("data")?.let { it.str("name") ?: it.str("username") }
+        val art = coverUrl(data.obj("images"))
+        SpotifyPlaylist(id = id, name = name, owner = owner, imageUrl = art)
+    }
+}
+
+private fun parseRestSearchAlbums(root: JsonObject): List<SpotifyAlbum> =
+    root.obj("albums")?.arr("items").orEmpty().mapNotNull { entry ->
+        val obj = runCatching { entry.jsonObject }.getOrNull() ?: return@mapNotNull null
+        val id = obj.str("id")?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+        val name = obj.str("name")?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+        val artist = obj.arr("artists").orEmpty().mapNotNull { artistEl ->
+            runCatching { artistEl.jsonObject.str("name") }.getOrNull()?.takeIf { it.isNotBlank() }
+        }.joinToString(", ").ifBlank { "Spotify" }
+        val year = obj.str("release_date")?.take(4)?.toIntOrNull()
+        val art = obj.arr("images").orEmpty()
+            .mapNotNull { img ->
+                val imgObj = runCatching { img.jsonObject }.getOrNull() ?: return@mapNotNull null
+                val url = imgObj.str("url") ?: return@mapNotNull null
+                url to (imgObj.int("width") ?: 0)
+            }
+            .maxByOrNull { it.second }
+            ?.first
+        SpotifyAlbum(id = id, name = name, artist = artist, year = year, imageUrl = art)
+    }
+
+private fun parseRestSearchPlaylists(root: JsonObject): List<SpotifyPlaylist> =
+    root.obj("playlists")?.arr("items").orEmpty().mapNotNull { entry ->
+        val obj = runCatching { entry.jsonObject }.getOrNull() ?: return@mapNotNull null
+        val id = obj.str("id")?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+        val name = obj.str("name")?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+        val owner = obj.obj("owner")?.str("display_name")
+        val art = obj.arr("images").orEmpty()
+            .mapNotNull { img ->
+                val imgObj = runCatching { img.jsonObject }.getOrNull() ?: return@mapNotNull null
+                val url = imgObj.str("url") ?: return@mapNotNull null
+                url to (imgObj.int("width") ?: 0)
+            }
+            .maxByOrNull { it.second }
+            ?.first
+        SpotifyPlaylist(id = id, name = name, owner = owner, imageUrl = art)
+    }
 
 private fun parseRestSearchTracks(root: JsonObject): List<SpotifyTrack> {
     val items = root.obj("tracks")?.arr("items").orEmpty()

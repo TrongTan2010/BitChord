@@ -174,4 +174,68 @@ class SpotifyLibraryTest {
         assertEquals("Daft Punk, Julian Casablancas", topTracks[0].artist)
         assertEquals("RAM", topTracks[0].album)
     }
+
+    @Test
+    fun parseGqlSearchTracksArtistsAlbumsAndPlaylists() {
+        val tracksRoot = json.parseToJsonElement(
+            """
+            {"data":{"searchV2":{"tracksV2":{"items":[
+              {"item":{"data":{
+                "__typename":"Track","uri":"spotify:track:s1","name":"Starboy",
+                "artists":{"items":[{"profile":{"name":"The Weeknd"}}]},
+                "albumOfTrack":{"name":"Starboy","coverArt":{"sources":[{"url":"https://img/s1","width":640}]}},
+                "duration":{"totalMilliseconds":230000}
+              }}}
+            ]}}}}
+            """.trimIndent(),
+        ).jsonObject
+        val tracks = parseGqlSearchTracks(tracksRoot)
+        assertEquals(1, tracks.size)
+        assertEquals("s1", tracks[0].id)
+        assertEquals("Starboy", tracks[0].title)
+        assertEquals("The Weeknd", tracks[0].artist)
+        assertEquals("https://img/s1", tracks[0].imageUrl)
+
+        val artistsRoot = json.parseToJsonElement(
+            """
+            {"data":{"searchV2":{"artists":{"items":[
+              {"data":{"__typename":"Artist","uri":"spotify:artist:a1","profile":{"name":"Sơn Tùng M-TP"},
+                "visuals":{"avatarImage":{"sources":[{"url":"https://img/a1","width":640}]}}}}
+            ]}}}}
+            """.trimIndent(),
+        ).jsonObject
+        val artists = parseGqlSearchArtists(artistsRoot)
+        assertEquals(1, artists.size)
+        assertEquals("a1", artists[0].id)
+        assertEquals("Sơn Tùng M-TP", artists[0].name)
+
+        val albumsRoot = json.parseToJsonElement(
+            """
+            {"data":{"searchV2":{"albumsV2":{"items":[
+              {"data":{"__typename":"Album","uri":"spotify:album:al9","name":"After Hours",
+                "artists":{"items":[{"profile":{"name":"The Weeknd"}}]},
+                "date":{"year":2020},
+                "coverArt":{"sources":[{"url":"https://img/al9","width":640}]}}}
+            ]}}}}
+            """.trimIndent(),
+        ).jsonObject
+        val albums = parseGqlSearchAlbums(albumsRoot)
+        assertEquals(1, albums.size)
+        assertEquals("al9", albums[0].id)
+        assertEquals(2020, albums[0].year)
+
+        val playlistsRoot = json.parseToJsonElement(
+            """
+            {"data":{"searchV2":{"playlists":{"items":[
+              {"data":{"__typename":"Playlist","uri":"spotify:playlist:pl9","name":"Today's Top Hits",
+                "ownerV2":{"data":{"name":"Spotify"}},
+                "images":{"items":[{"sources":[{"url":"https://img/pl9","width":640}]}]}}}
+            ]}}}}
+            """.trimIndent(),
+        ).jsonObject
+        val playlists = parseGqlSearchPlaylists(playlistsRoot)
+        assertEquals(1, playlists.size)
+        assertEquals("pl9", playlists[0].id)
+        assertEquals("Spotify", playlists[0].owner)
+    }
 }
