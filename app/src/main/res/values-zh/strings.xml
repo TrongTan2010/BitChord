@@ -1742,4 +1742,10 @@
     <string name="mochy_fx_echo_time">延迟时间</string>
     <string name="mochy_fx_echo_feedback">反馈量</string>
     <string name="mochy_fx_echo_pingpong">乒乓左右弹跳</string>
+    <string name="auto_check_updates">自动检查更新</string>
+    <string name="auto_check_updates_subtitle">自动检查 GitHub Releases 上的新版本</string>
+    <string name="check_for_updates">检查更新</string>
+    <string name="checking_for_updates">正在检查更新…</string>
+    <string name="up_to_date">已是最新版本 (v%1$s)</string>
+    <string name="update_check_failed">无法检查更新，点击重试。</string>
 </resources>

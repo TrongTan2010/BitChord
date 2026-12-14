@@ -1682,4 +1682,10 @@
     <string name="mochy_fx_echo_time">Độ trễ lặp</string>
     <string name="mochy_fx_echo_feedback">Độ lặp lại</string>
     <string name="mochy_fx_echo_pingpong">Nảy trái-phải (Ping-Pong)</string>
+    <string name="auto_check_updates">Tự động kiểm tra bản cập nhật</string>
+    <string name="auto_check_updates_subtitle">Tự động kiểm tra bản build mới từ GitHub Releases</string>
+    <string name="check_for_updates">Kiểm tra bản cập nhật</string>
+    <string name="checking_for_updates">Đang kiểm tra bản cập nhật…</string>
+    <string name="up_to_date">Đang dùng bản mới nhất (v%1$s)</string>
+    <string name="update_check_failed">Không thể kiểm tra cập nhật. Nhấn để thử lại.</string>
 </resources>

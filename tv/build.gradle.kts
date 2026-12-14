@@ -111,6 +111,25 @@ android {
         // the updater installs the TV app here, never the phone app. See
         // AppUpdateChecker.apkAssetUrl.
         buildConfigField("String", "UPDATE_APK_PREFIX", "\"BitChordTV-\"")
+        val tvBuildCommitSha = (
+            System.getenv("GITHUB_SHA")?.take(8)
+                ?: runCatching {
+                    ProcessBuilder("git", "rev-parse", "--short=8", "HEAD")
+                        .directory(rootProject.projectDir)
+                        .redirectErrorStream(true)
+                        .start()
+                        .inputStream.bufferedReader().readText().trim()
+                }.getOrNull()
+            ).orEmpty().takeIf { it.matches(Regex("[0-9a-fA-F]{7,40}")) }.orEmpty()
+        val tvBuildCommitEpoch = runCatching {
+            ProcessBuilder("git", "show", "-s", "--format=%ct", "HEAD")
+                .directory(rootProject.projectDir)
+                .redirectErrorStream(true)
+                .start()
+                .inputStream.bufferedReader().readText().trim().toLong()
+        }.getOrDefault(0L)
+        buildConfigField("String", "BUILD_COMMIT_SHA", "\"$tvBuildCommitSha\"")
+        buildConfigField("long", "BUILD_COMMIT_EPOCH", "${tvBuildCommitEpoch}L")
     }
 
     splits {

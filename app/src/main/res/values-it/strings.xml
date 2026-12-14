@@ -1715,4 +1715,10 @@
     <string name="mochy_fx_echo_time">Tempo di ritardo</string>
     <string name="mochy_fx_echo_feedback">Feedback</string>
     <string name="mochy_fx_echo_pingpong">Rimbalzo Ping-Pong</string>
+    <string name="auto_check_updates">Controllo automatico aggiornamenti</string>
+    <string name="auto_check_updates_subtitle">Controlla automaticamente nuove build su GitHub Releases</string>
+    <string name="check_for_updates">Controlla aggiornamenti</string>
+    <string name="checking_for_updates">Controllo aggiornamenti…</string>
+    <string name="up_to_date">Aggiornato (v%1$s)</string>
+    <string name="update_check_failed">Impossibile controllare gli aggiornamenti. Tocca per riprovare.</string>
 </resources>

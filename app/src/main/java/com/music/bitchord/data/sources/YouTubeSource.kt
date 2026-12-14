@@ -82,8 +82,16 @@ class YouTubeSource(
      */
     override suspend fun stream(trackId: String, request: StreamRequest): SourceStream? {
         TrackLog.d(TAG, "YouTubeSource: resolving videoId=$trackId")
-        val url = StreamResolver.resolve(trackId)
+        val url = try {
+            StreamResolver.resolve(trackId)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            TrackLog.w(TAG, "YouTubeSource: failed videoId=$trackId: ${e.javaClass.simpleName}: ${e.message}")
+            throw e
+        }
         val headers = StreamResolver.mediaHeadersFor(url)
+        TrackLog.d(TAG, "YouTubeSource: resolved videoId=$trackId (headers=${headers.keys.sorted()})")
         return SourceStream(
             url = url,
             headers = headers,

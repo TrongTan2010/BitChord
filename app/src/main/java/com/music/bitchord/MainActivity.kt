@@ -605,7 +605,12 @@ private fun BitChordApp(
     // Top Picks turns over each hour; coming back to the app after a
     // turn-over is an open too.
     LaunchedEffect(appForeground) {
-        if (appForeground) viewModel.refreshTopPicksIfStale()
+        if (appForeground) {
+            viewModel.refreshTopPicksIfStale()
+            if (AppSettings.autoCheckUpdates.value) {
+                AppUpdateChecker.checkIfStale()
+            }
+        }
     }
     // Where the two ends of opening and closing the player meet: the mini
     // player's cover reports itself here, the sheet its offset, and the player
@@ -907,7 +912,7 @@ private fun BitChordApp(
     // once-per-launch popup version of the same news. `updateDialogShown`
     // rides out configuration changes on rememberSaveable so a rotation
     // doesn't bring it back — only a fresh launch does.
-    var updateDialogShown by rememberSaveable { mutableStateOf(false) }
+    var lastShownUpdateVersion by rememberSaveable { mutableStateOf<String?>(null) }
     var showUpdateDialog by remember { mutableStateOf(false) }
     val updateAvailable by viewModel.updateAvailable.collectAsStateWithLifecycle()
 
@@ -919,8 +924,8 @@ private fun BitChordApp(
     val updateNotice = updateAvailable
 
     LaunchedEffect(updateNotice) {
-        if (updateNotice != null && !updateDialogShown) {
-            updateDialogShown = true
+        if (updateNotice != null && updateNotice.version != lastShownUpdateVersion) {
+            lastShownUpdateVersion = updateNotice.version
             showUpdateDialog = true
         }
     }
@@ -3320,6 +3325,7 @@ private fun BitChordApp(
                                 onEditSignatureApi = { editingSignatureApi = true },
                                 onConfirmBitPerfect = { confirmBitPerfect = it },
                                 onConfirmFixedVolume = { confirmFixedVolume = true },
+                                onOpenUpdateDialog = { showUpdateDialog = true },
                                 contentPadding = listPadding,
                             )
                         } else if (page != null) {

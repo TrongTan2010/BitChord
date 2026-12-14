@@ -230,6 +230,8 @@ fun SettingsScreen(
     onOpenSection: (SettingsCategory) -> Unit = {},
     /** Opens a choice with more options than its row can show, as a page. */
     onOpenChoice: (SettingsChoiceKind) -> Unit = {},
+    /** Opens the software update dialog when a newer release is available. */
+    onOpenUpdateDialog: () -> Unit = {},
 ) {
     val context = LocalContext.current
 
@@ -244,6 +246,9 @@ fun SettingsScreen(
     val sleepTimerFadeOut by AppSettings.sleepTimerFadeOut.collectAsStateWithLifecycle()
     val dolbyAtmos by AppSettings.dolbyAtmos.collectAsStateWithLifecycle()
     val directSourceStream by AppSettings.directSourceStream.collectAsStateWithLifecycle()
+    val autoCheckUpdates by AppSettings.autoCheckUpdates.collectAsStateWithLifecycle()
+    val updateAvailable by com.music.bitchord.data.AppUpdateChecker.available.collectAsStateWithLifecycle()
+    val updateCheckState by com.music.bitchord.data.AppUpdateChecker.checkState.collectAsStateWithLifecycle()
     // A property of the hardware, so it is read once rather than remembered
     // against a key that can never change — see [DeviceCodecs.playsDolbyAtmos],
     // which caches the codec-list walk for the life of the process.
@@ -1854,6 +1859,73 @@ fun SettingsScreen(
         // No footer: it only restated the stop-on-close row's own subtitle,
         // which sits four rows above it and says the same thing in fewer words.
         if (shows(SettingsCategory.MISCELLANEOUS)) SearchableSettingsGroup(search, header = stringResource(R.string.miscellaneous)) {
+            val autoCheckUpdatesTitle = stringResource(R.string.auto_check_updates)
+            row(autoCheckUpdatesTitle, "update", "version", "release", "auto") {
+                SettingsRow(
+                    icon = SfIcons.Download,
+                    title = autoCheckUpdatesTitle,
+                    subtitle = stringResource(R.string.auto_check_updates_subtitle),
+                    trailing = {
+                        IosSwitch(
+                            checked = autoCheckUpdates,
+                            onCheckedChange = { enabled ->
+                                AppSettings.setAutoCheckUpdates(enabled)
+                                if (enabled) {
+                                    backupScope.launch {
+                                        com.music.bitchord.data.AppUpdateChecker.check(force = false)
+                                    }
+                                }
+                            },
+                        )
+                    },
+                    onClick = {
+                        val next = !autoCheckUpdates
+                        AppSettings.setAutoCheckUpdates(next)
+                        if (next) {
+                            backupScope.launch {
+                                com.music.bitchord.data.AppUpdateChecker.check(force = false)
+                            }
+                        }
+                    },
+                )
+            }
+            val checkUpdatesTitle = stringResource(R.string.check_for_updates)
+            row(checkUpdatesTitle, "update", "version", "release", "github") {
+                val buildTag = com.music.bitchord.BuildConfig.BUILD_COMMIT_SHA
+                    .takeIf { it.isNotBlank() }
+                    ?.let { " ($it)" }
+                    .orEmpty()
+                val updateSubtitle = when (val state = updateCheckState) {
+                    is com.music.bitchord.data.AppUpdateChecker.CheckState.Checking ->
+                        stringResource(R.string.checking_for_updates)
+                    is com.music.bitchord.data.AppUpdateChecker.CheckState.UpdateFound ->
+                        stringResource(R.string.update_available, state.info.version)
+                    is com.music.bitchord.data.AppUpdateChecker.CheckState.UpToDate ->
+                        stringResource(R.string.up_to_date, "$version$buildTag")
+                    is com.music.bitchord.data.AppUpdateChecker.CheckState.Failed ->
+                        stringResource(R.string.update_check_failed)
+                    is com.music.bitchord.data.AppUpdateChecker.CheckState.Idle ->
+                        updateAvailable?.let { stringResource(R.string.update_available, it.version) }
+                            ?: "v$version$buildTag"
+                }
+                SettingsRow(
+                    icon = SfIcons.Download,
+                    title = checkUpdatesTitle,
+                    subtitle = updateSubtitle,
+                    onClick = {
+                        if (updateAvailable != null) {
+                            onOpenUpdateDialog()
+                        } else {
+                            backupScope.launch {
+                                val res = com.music.bitchord.data.AppUpdateChecker.check(force = true)
+                                if (res is com.music.bitchord.data.AppUpdateChecker.CheckState.UpdateFound) {
+                                    onOpenUpdateDialog()
+                                }
+                            }
+                        }
+                    },
+                )
+            }
             val playNextOnSwipeTitle = stringResource(R.string.play_next_on_swipe)
             row(playNextOnSwipeTitle, "swipe", "queue") {
                 SettingsRow(

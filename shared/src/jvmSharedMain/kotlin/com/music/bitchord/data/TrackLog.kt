@@ -169,6 +169,9 @@ object TrackLog {
      */
     fun about(id: String?): CoroutineContext = working.asContextElement(id)
 
+    /** The track id currently bound to this thread, if any. */
+    fun currentAbout(): String? = working.get()
+
     private class Line(val at: Long, val level: Char, val text: String, val track: String?)
 
     private val lines = ArrayDeque<Line>()

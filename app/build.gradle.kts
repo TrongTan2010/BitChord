@@ -71,6 +71,23 @@ if (addonAuthServer.isEmpty()) {
 
 // See the root build.gradle.kts: one version for the phone and its watch app.
 val betaSuffix = rootProject.extra["bitchordBetaSuffix"] as String
+val buildCommitSha: String = (
+    System.getenv("GITHUB_SHA")?.take(8)
+        ?: runCatching {
+            ProcessBuilder("git", "rev-parse", "--short=8", "HEAD")
+                .directory(rootProject.projectDir)
+                .redirectErrorStream(true)
+                .start()
+                .inputStream.bufferedReader().readText().trim()
+        }.getOrNull()
+    ).orEmpty().takeIf { it.matches(Regex("[0-9a-fA-F]{7,40}")) }.orEmpty()
+val buildCommitEpoch: Long = runCatching {
+    ProcessBuilder("git", "show", "-s", "--format=%ct", "HEAD")
+        .directory(rootProject.projectDir)
+        .redirectErrorStream(true)
+        .start()
+        .inputStream.bufferedReader().readText().trim().toLong()
+}.getOrDefault(0L)
 
 android {
     namespace = "com.music.bitchord"
@@ -113,6 +130,8 @@ android {
         // the same GitHub release, told apart by file name. See
         // AppUpdateChecker.apkAssetUrl.
         buildConfigField("String", "UPDATE_APK_PREFIX", "\"BitChord-\"")
+        buildConfigField("String", "BUILD_COMMIT_SHA", "\"$buildCommitSha\"")
+        buildConfigField("long", "BUILD_COMMIT_EPOCH", "${buildCommitEpoch}L")
     }
 
     splits {

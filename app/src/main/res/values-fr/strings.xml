@@ -1777,4 +1777,10 @@
     <string name="mochy_fx_echo_time">Temps de délai</string>
     <string name="mochy_fx_echo_feedback">Répétition</string>
     <string name="mochy_fx_echo_pingpong">Rebond Ping-Pong</string>
+    <string name="auto_check_updates">Vérification automatique des mises à jour</string>
+    <string name="auto_check_updates_subtitle">Rechercher automatiquement les nouvelles versions sur GitHub Releases</string>
+    <string name="check_for_updates">Vérifier les mises à jour</string>
+    <string name="checking_for_updates">Recherche de mises à jour…</string>
+    <string name="up_to_date">À jour (v%1$s)</string>
+    <string name="update_check_failed">Impossible de vérifier les mises à jour. Appuyez pour réessayer.</string>
 </resources>

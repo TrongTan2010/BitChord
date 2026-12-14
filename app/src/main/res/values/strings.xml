@@ -1658,4 +1658,10 @@
     <string name="mochy_fx_echo_time">Delay time</string>
     <string name="mochy_fx_echo_feedback">Feedback</string>
     <string name="mochy_fx_echo_pingpong">Ping-Pong bounce</string>
+    <string name="auto_check_updates">Auto-check for updates</string>
+    <string name="auto_check_updates_subtitle">Automatically check GitHub Releases for newer builds</string>
+    <string name="check_for_updates">Check for updates</string>
+    <string name="checking_for_updates">Checking for updates…</string>
+    <string name="up_to_date">Up to date (v%1$s)</string>
+    <string name="update_check_failed">Couldn’t check for updates. Tap to retry.</string>
 </resources>

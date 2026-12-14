@@ -404,11 +404,16 @@ object StreamResolver {
      * ran, which for read-ahead is the track before this one.
      */    private suspend fun coalescedResolve(videoId: String): Stream {
         inFlight[videoId]?.let { return it.await() }
+        // Preserve a source-backed caller's track id (e.g. Spotify/SoundCloud `src:...`)
+        // so Copy Log on that track captures the underlying YouTube resolution lines too.
+        val logTrackId = TrackLog.currentAbout()?.takeIf { it.startsWith("src:") } ?: videoId
         // Started lazily so that losing the race below costs nothing: the walk
         // that gets discarded has not run a line, so cancelling it fires no
         // requests and leaves no half-finished deferred behind.
-        val walk = resolverScope.async(TrackLog.about(videoId), start = CoroutineStart.LAZY) {
-            resolveUncached(videoId)
+        val walk = resolverScope.async(TrackLog.about(logTrackId), start = CoroutineStart.LAZY) {
+            kotlinx.coroutines.withTimeout(RESOLVE_WALK_TIMEOUT_MS) {
+                resolveUncached(videoId)
+            }
         }
         val running = inFlight.putIfAbsent(videoId, walk)
         if (running != null) {
@@ -441,7 +446,13 @@ object StreamResolver {
     private suspend fun resolveUncached(videoId: String): Stream {
         val resolveStart = MonotonicClock.nowMs()
         val stream = try {
-            timed("$videoId InnerTubeX") { innerTubeXStreamAllowingUploads(videoId) }
+            val itxStream = kotlinx.coroutines.withTimeoutOrNull(INNERTUBEX_TIMEOUT_MS) {
+                timed("$videoId InnerTubeX") { innerTubeXStreamAllowingUploads(videoId) }
+            } ?: run {
+                TrackLog.w(TAG, "InnerTubeX timed out or returned no stream for $videoId; falling back to extraction")
+                null
+            }
+            itxStream
                 ?.let { found ->
                     // A live broadcast's adaptive URL is one window of a stream
                     // that keeps growing: it plays the few seconds that exist
@@ -449,10 +460,7 @@ object StreamResolver {
                     if (!isLiveUrl(found.url)) found
                     else timed("$videoId live HLS") { liveHlsStream(videoId) } ?: found
                 }
-                ?: run {
-                    TrackLog.w(TAG, "InnerTubeX found no usable stream for $videoId; falling back to extraction")
-                    timed("$videoId newPipeStream") { newPipeStream(videoId, ::pickForQuality) }
-                }
+                ?: timed("$videoId newPipeStream") { newPipeStream(videoId, ::pickForQuality) }
         } catch (e: CancellationException) {
             throw e
         } catch (e: LinkageError) {
@@ -600,6 +608,8 @@ object StreamResolver {
         InnerTubeXResolver.headersFor(url) ?: PlayerClient.forStreamUrl(url).mediaHeaders()
 
     private const val INNERTUBEX_ATTEMPTS = 3
+    private const val INNERTUBEX_TIMEOUT_MS = 18_000L
+    private const val RESOLVE_WALK_TIMEOUT_MS = 40_000L
 
     /** Logs how long [block] took, whatever it returns — a timing probe, not a control flow change. */
     private suspend inline fun <T> timed(label: String, block: suspend () -> T): T {

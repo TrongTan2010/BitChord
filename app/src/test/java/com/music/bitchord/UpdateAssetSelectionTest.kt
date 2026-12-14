@@ -49,4 +49,55 @@ class UpdateAssetSelectionTest {
         assertEquals(false, AppUpdateChecker.isExpectedPackage("com.music.bitchord", "com.dev.bitchord"))
         assertEquals(false, AppUpdateChecker.isExpectedPackage(null, "com.music.bitchord"))
     }
+
+    @Test
+    fun `rolling CI build on same version tag is detected by commit sha and timestamp`() {
+        val sha = AppUpdateChecker.extractCommitSha("Automated signed release build from `main` (eaaaa209).")
+        assertEquals("eaaaa209", sha)
+
+        assertEquals(
+            true,
+            AppUpdateChecker.shouldOfferUpdate(
+                latestTag = "1.10.1-mochy",
+                currentVersion = "1.10.1",
+                releaseCommit = "eaaaa209",
+                currentCommit = "db487078",
+                releaseEpochSec = 1_797_229_000L,
+                currentCommitEpochSec = 1_797_228_000L,
+            ),
+        )
+        assertEquals(
+            false,
+            AppUpdateChecker.shouldOfferUpdate(
+                latestTag = "1.10.1-mochy",
+                currentVersion = "1.10.1",
+                releaseCommit = "eaaaa209",
+                currentCommit = "eaaaa209",
+                releaseEpochSec = 1_797_229_000L,
+                currentCommitEpochSec = 1_797_228_000L,
+            ),
+        )
+        assertEquals(
+            false,
+            AppUpdateChecker.shouldOfferUpdate(
+                latestTag = "1.10.1-mochy",
+                currentVersion = "1.10.1",
+                releaseCommit = "db487078",
+                currentCommit = "eaaaa209",
+                releaseEpochSec = 1_797_228_000L,
+                currentCommitEpochSec = 1_797_229_000L,
+            ),
+        )
+        assertEquals(
+            true,
+            AppUpdateChecker.shouldOfferUpdate(
+                latestTag = "1.10.2-mochy",
+                currentVersion = "1.10.1",
+                releaseCommit = null,
+                currentCommit = "eaaaa209",
+                releaseEpochSec = null,
+                currentCommitEpochSec = 1_797_229_000L,
+            ),
+        )
+    }
 }

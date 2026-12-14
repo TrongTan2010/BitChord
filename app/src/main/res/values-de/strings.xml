@@ -1771,4 +1771,10 @@
     <string name="mochy_fx_echo_time">Verzögerungszeit</string>
     <string name="mochy_fx_echo_feedback">Feedback</string>
     <string name="mochy_fx_echo_pingpong">Ping-Pong-Effekt</string>
+    <string name="auto_check_updates">Automatisch nach Updates suchen</string>
+    <string name="auto_check_updates_subtitle">Automatisch auf GitHub Releases nach neueren Builds suchen</string>
+    <string name="check_for_updates">Nach Updates suchen</string>
+    <string name="checking_for_updates">Suche nach Updates…</string>
+    <string name="up_to_date">Aktuell (v%1$s)</string>
+    <string name="update_check_failed">Update-Prüfung fehlgeschlagen. Tippen zum Wiederholen.</string>
 </resources>

@@ -1815,4 +1815,10 @@
     <string name="mochy_fx_echo_time">Время задержки</string>
     <string name="mochy_fx_echo_feedback">Обратная связь</string>
     <string name="mochy_fx_echo_pingpong">Пинг-понг эффект</string>
+    <string name="auto_check_updates">Автопроверка обновлений</string>
+    <string name="auto_check_updates_subtitle">Автоматически проверять новые сборки в GitHub Releases</string>
+    <string name="check_for_updates">Проверить обновления</string>
+    <string name="checking_for_updates">Проверка обновлений…</string>
+    <string name="up_to_date">Установлена последняя версия (v%1$s)</string>
+    <string name="update_check_failed">Не удалось проверить обновления. Нажмите для повтора.</string>
 </resources>

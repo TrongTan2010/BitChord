@@ -1771,4 +1771,10 @@
     <string name="mochy_fx_echo_time">डिले समय</string>
     <string name="mochy_fx_echo_feedback">फीडबैक</string>
     <string name="mochy_fx_echo_pingpong">पिंग-पॉन्ग बाउंस</string>
+    <string name="auto_check_updates">अपडेट के लिए स्वतः जांचें</string>
+    <string name="auto_check_updates_subtitle">GitHub Releases पर नए बिल्ड के लिए अपने आप जांचें</string>
+    <string name="check_for_updates">अपडेट जांचें</string>
+    <string name="checking_for_updates">अपडेट जांचे जा रहे हैं…</string>
+    <string name="up_to_date">अप-टू-डेट है (v%1$s)</string>
+    <string name="update_check_failed">अपडेट नहीं जांचा जा सका। पुनः प्रयास करने के लिए टैप करें।</string>
 </resources>

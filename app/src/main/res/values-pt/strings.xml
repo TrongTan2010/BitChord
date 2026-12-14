@@ -1781,4 +1781,10 @@
     <string name="mochy_fx_echo_time">Tempo de atraso</string>
     <string name="mochy_fx_echo_feedback">Realimentação</string>
     <string name="mochy_fx_echo_pingpong">Efeito Ping-Pong</string>
+    <string name="auto_check_updates">Verificar atualizações automaticamente</string>
+    <string name="auto_check_updates_subtitle">Verificar automaticamente novas compilações no GitHub Releases</string>
+    <string name="check_for_updates">Verificar atualizações</string>
+    <string name="checking_for_updates">Verificando atualizações…</string>
+    <string name="up_to_date">Atualizado (v%1$s)</string>
+    <string name="update_check_failed">Não foi possível verificar atualizações. Toque para tentar novamente.</string>
 </resources>

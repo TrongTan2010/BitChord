@@ -1748,4 +1748,10 @@
     <string name="mochy_fx_echo_time">Tiempo de retardo</string>
     <string name="mochy_fx_echo_feedback">Realimentación</string>
     <string name="mochy_fx_echo_pingpong">Rebote Ping-Pong</string>
+    <string name="auto_check_updates">Buscar actualizaciones automáticamente</string>
+    <string name="auto_check_updates_subtitle">Comprobar automáticamente nuevas versiones en GitHub Releases</string>
+    <string name="check_for_updates">Buscar actualizaciones</string>
+    <string name="checking_for_updates">Buscando actualizaciones…</string>
+    <string name="up_to_date">Actualizado (v%1$s)</string>
+    <string name="update_check_failed">No se pudo buscar actualizaciones. Toca para reintentar.</string>
 </resources>

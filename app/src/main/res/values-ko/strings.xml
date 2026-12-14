@@ -1618,4 +1618,10 @@
     <string name="mochy_fx_echo_time">딜레이 시간</string>
     <string name="mochy_fx_echo_feedback">피드백</string>
     <string name="mochy_fx_echo_pingpong">핑퐁 반사</string>
+    <string name="auto_check_updates">자동 업데이트 확인</string>
+    <string name="auto_check_updates_subtitle">GitHub Releases에서 새 빌드를 자동으로 확인합니다</string>
+    <string name="check_for_updates">업데이트 확인</string>
+    <string name="checking_for_updates">업데이트 확인 중…</string>
+    <string name="up_to_date">최신 버전입니다 (v%1$s)</string>
+    <string name="update_check_failed">업데이트를 확인할 수 없습니다. 탭하여 다시 시도하세요.</string>
 </resources>

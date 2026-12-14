@@ -1743,4 +1743,10 @@
     <string name="mochy_fx_echo_time">ディレイ時間</string>
     <string name="mochy_fx_echo_feedback">フィードバック</string>
     <string name="mochy_fx_echo_pingpong">ピンポン反響</string>
+    <string name="auto_check_updates">アップデートを自動確認</string>
+    <string name="auto_check_updates_subtitle">GitHub Releases で新しいビルドを自動的に確認します</string>
+    <string name="check_for_updates">アップデートを確認</string>
+    <string name="checking_for_updates">アップデートを確認中…</string>
+    <string name="up_to_date">最新です (v%1$s)</string>
+    <string name="update_check_failed">アップデートの確認に失敗しました。タップして再試行。</string>
 </resources>

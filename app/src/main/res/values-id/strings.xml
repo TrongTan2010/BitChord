@@ -1742,4 +1742,10 @@
     <string name="mochy_fx_echo_time">Waktu tunda</string>
     <string name="mochy_fx_echo_feedback">Umpan balik</string>
     <string name="mochy_fx_echo_pingpong">Pantulan Ping-Pong</string>
+    <string name="auto_check_updates">Periksa pembaruan otomatis</string>
+    <string name="auto_check_updates_subtitle">Otomatis memeriksa build terbaru di GitHub Releases</string>
+    <string name="check_for_updates">Periksa pembaruan</string>
+    <string name="checking_for_updates">Memeriksa pembaruan…</string>
+    <string name="up_to_date">Sudah terbaru (v%1$s)</string>
+    <string name="update_check_failed">Gagal memeriksa pembaruan. Ketuk untuk coba lagi.</string>
 </resources>

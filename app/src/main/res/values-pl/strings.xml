@@ -1823,4 +1823,10 @@
     <string name="mochy_fx_echo_time">Czas opóźnienia</string>
     <string name="mochy_fx_echo_feedback">Sprzężenie</string>
     <string name="mochy_fx_echo_pingpong">Odbicie Ping-Pong</string>
+    <string name="auto_check_updates">Automatyczne sprawdzanie aktualizacji</string>
+    <string name="auto_check_updates_subtitle">Automatycznie sprawdzaj nowsze kompilacje w GitHub Releases</string>
+    <string name="check_for_updates">Sprawdź aktualizacje</string>
+    <string name="checking_for_updates">Sprawdzanie aktualizacji…</string>
+    <string name="up_to_date">Aktualna wersja (v%1$s)</string>
+    <string name="update_check_failed">Nie udało się sprawdzić aktualizacji. Stuknij, aby ponowić.</string>
 </resources>

@@ -1748,4 +1748,10 @@
     <string name="mochy_fx_echo_time">เวลาดีเลย์</string>
     <string name="mochy_fx_echo_feedback">การสะท้อนซ้ำ</string>
     <string name="mochy_fx_echo_pingpong">สะท้อนซ้าย-ขวา (Ping-Pong)</string>
+    <string name="auto_check_updates">ตรวจสอบอัปเดตอัตโนมัติ</string>
+    <string name="auto_check_updates_subtitle">ตรวจสอบบิลด์ใหม่จาก GitHub Releases โดยอัตโนมัติ</string>
+    <string name="check_for_updates">ตรวจสอบอัปเดต</string>
+    <string name="checking_for_updates">กำลังตรวจสอบอัปเดต…</string>
+    <string name="up_to_date">เป็นเวอร์ชันล่าสุดแล้ว (v%1$s)</string>
+    <string name="update_check_failed">ไม่สามารถตรวจสอบอัปเดตได้ แตะเพื่อลองใหม่</string>
 </resources>

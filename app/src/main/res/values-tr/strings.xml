@@ -1728,4 +1728,10 @@
     <string name="mochy_fx_echo_time">Gecikme süresi</string>
     <string name="mochy_fx_echo_feedback">Geri bildirim</string>
     <string name="mochy_fx_echo_pingpong">Ping-Pong sekmesi</string>
+    <string name="auto_check_updates">Güncellemeleri otomatik denetle</string>
+    <string name="auto_check_updates_subtitle">GitHub Releases üzerindeki yeni sürümleri otomatik denetle</string>
+    <string name="check_for_updates">Güncellemeleri denetle</string>
+    <string name="checking_for_updates">Güncellemeler denetleniyor…</string>
+    <string name="up_to_date">Güncel (v%1$s)</string>
+    <string name="update_check_failed">Güncellemeler denetlenemedi. Tekrar denemek için dokunun.</string>
 </resources>

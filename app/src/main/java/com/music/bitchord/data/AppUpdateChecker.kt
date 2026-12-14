@@ -19,6 +19,7 @@ import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.Request
 import java.io.File
 import java.security.MessageDigest
+import java.time.Instant
 
 /**
  * BitChord ships as a sideloaded APK off GitHub Releases rather than through
@@ -49,17 +50,34 @@ object AppUpdateChecker {
         val url: String,
         val sha256: String?,
         val size: Long?,
+        val updatedAtEpoch: Long? = null,
     )
 
     private const val CACHE_SUBDIR = "updates"
+    private const val AUTO_CHECK_INTERVAL_MS = 15 * 60 * 1000L
 
     private const val LATEST_RELEASE_URL =
         "https://api.github.com/repos/TrongTan2010/BitChord/releases/latest"
 
     private val json = Json { ignoreUnknownKeys = true }
+    private val COMMIT_IN_NOTES_REGEX = Regex("""\bfrom\s+`?main`?\s+\(([0-9a-fA-F]{7,40})\)""")
 
     private val _available = MutableStateFlow<UpdateInfo?>(null)
     val available = _available.asStateFlow()
+
+    sealed interface CheckState {
+        data object Idle : CheckState
+        data object Checking : CheckState
+        data object UpToDate : CheckState
+        data class UpdateFound(val info: UpdateInfo) : CheckState
+        data class Failed(val message: String) : CheckState
+    }
+
+    private val _checkState = MutableStateFlow<CheckState>(CheckState.Idle)
+    val checkState = _checkState.asStateFlow()
+
+    @Volatile
+    private var lastCheckedAtMs: Long = 0L
 
     /** Where this update's APK download currently stands, for the dialog's progress row. */
     sealed interface DownloadState {
@@ -76,29 +94,70 @@ object AppUpdateChecker {
     @Volatile
     private var downloadCancelled = false
 
-    suspend fun check() = withContext(Dispatchers.IO) {
-        runCatching {
-            val request = Request.Builder().url(LATEST_RELEASE_URL).build()
+    /** Runs [check] when at least [AUTO_CHECK_INTERVAL_MS] has elapsed since the previous check. */
+    suspend fun checkIfStale() {
+        val now = System.currentTimeMillis()
+        if (lastCheckedAtMs != 0L && now - lastCheckedAtMs < AUTO_CHECK_INTERVAL_MS) return
+        check(force = false)
+    }
+
+    suspend fun check(force: Boolean = false): CheckState = withContext(Dispatchers.IO) {
+        if (!force && _checkState.value is CheckState.Checking) return@withContext _checkState.value
+        _checkState.value = CheckState.Checking
+        val result = runCatching {
+            val request = Request.Builder()
+                .url(LATEST_RELEASE_URL)
+                .header("Accept", "application/vnd.github+json")
+                .header("Cache-Control", "no-cache")
+                .build()
             val body = Http.client.newCall(request).execute().use { response ->
-                if (!response.isSuccessful) null else response.body?.string()
-            } ?: return@runCatching
-            val release = json.parseToJsonElement(body) as? JsonObject ?: return@runCatching
-            val tag = release["tag_name"]?.jsonPrimitive?.contentOrNull ?: return@runCatching
-            val url = release["html_url"]?.jsonPrimitive?.contentOrNull ?: return@runCatching
+                check(response.isSuccessful) { "HTTP ${response.code}" }
+                response.body?.string() ?: error("Empty release response")
+            }
+            val release = json.parseToJsonElement(body) as? JsonObject ?: error("Invalid release JSON")
+            val tag = release["tag_name"]?.jsonPrimitive?.contentOrNull ?: error("Missing release tag")
+            val url = release["html_url"]?.jsonPrimitive?.contentOrNull ?: error("Missing release URL")
             val asset = selectUpdateApk(release, Build.SUPPORTED_ABIS.toList(), BuildConfig.UPDATE_APK_PREFIX)
             val notes = release["body"]?.jsonPrimitive?.contentOrNull
             val latest = tag.removePrefix("v")
-            if (isNewer(latest, BuildConfig.VERSION_NAME)) {
-                _available.value = UpdateInfo(
-                    version = latest,
+            val releaseCommit = extractCommitSha(notes)
+            val releaseEpoch = asset?.updatedAtEpoch
+                ?: parseIsoEpochSeconds(release["published_at"]?.jsonPrimitive?.contentOrNull)
+
+            lastCheckedAtMs = System.currentTimeMillis()
+            if (shouldOfferUpdate(
+                    latestTag = latest,
+                    currentVersion = BuildConfig.VERSION_NAME,
+                    releaseCommit = releaseCommit,
+                    currentCommit = BuildConfig.BUILD_COMMIT_SHA,
+                    releaseEpochSec = releaseEpoch,
+                    currentCommitEpochSec = BuildConfig.BUILD_COMMIT_EPOCH,
+                )
+            ) {
+                val displayVersion = if (releaseCommit != null && sameNumericVersion(latest, BuildConfig.VERSION_NAME)) {
+                    "$latest ($releaseCommit)"
+                } else {
+                    latest
+                }
+                val info = UpdateInfo(
+                    version = displayVersion,
                     releaseUrl = url,
                     apkUrl = asset?.url,
                     apkSha256 = asset?.sha256,
                     apkSize = asset?.size,
                     notes = notes,
                 )
+                _available.value = info
+                CheckState.UpdateFound(info)
+            } else {
+                if (force) _available.value = null
+                CheckState.UpToDate
             }
+        }.getOrElse { err ->
+            CheckState.Failed(err.message ?: "Update check failed")
         }
+        _checkState.value = result
+        result
     }
 
     /**
@@ -149,7 +208,8 @@ object AppUpdateChecker {
                     ?.removePrefix("sha256:")
                     ?.takeIf { it.length == 64 }
                 val size = asset["size"]?.jsonPrimitive?.contentOrNull?.toLongOrNull()
-                UpdateAsset(name, url, digest, size)
+                val updatedAt = parseIsoEpochSeconds(asset["updated_at"]?.jsonPrimitive?.contentOrNull)
+                UpdateAsset(name, url, digest, size, updatedAt)
             }
             .orEmpty()
 
@@ -314,6 +374,44 @@ object AppUpdateChecker {
      * the tag it was testing toward. Without this, a beta and the release it
      * matches compare equal and testers never get nudged onto the real build.
      */
+    internal fun extractCommitSha(notes: String?): String? =
+        notes?.let { COMMIT_IN_NOTES_REGEX.find(it)?.groupValues?.getOrNull(1)?.lowercase() }
+
+    internal fun parseIsoEpochSeconds(raw: String?): Long? =
+        raw?.let { runCatching { Instant.parse(it).epochSecond }.getOrNull() }
+
+    internal fun sameNumericVersion(latest: String, current: String): Boolean {
+        val l = parseVersion(latest)
+        val c = parseVersion(current)
+        for (i in 0 until maxOf(l.parts.size, c.parts.size)) {
+            if (l.parts.getOrElse(i) { 0 } != c.parts.getOrElse(i) { 0 }) return false
+        }
+        return true
+    }
+
+    /**
+     * Decides whether a GitHub release should be offered as an update.
+     * Supports both semantic version bumps (`1.10.2` > `1.10.1`) and rolling CI builds
+     * published under the same tag (`v1.10.1-mochy`) by comparing commit SHA and timestamp.
+     */
+    internal fun shouldOfferUpdate(
+        latestTag: String,
+        currentVersion: String,
+        releaseCommit: String?,
+        currentCommit: String,
+        releaseEpochSec: Long?,
+        currentCommitEpochSec: Long,
+    ): Boolean {
+        if (isNewer(latestTag, currentVersion)) return true
+        if (!sameNumericVersion(latestTag, currentVersion)) return false
+        if (releaseCommit.isNullOrBlank() || currentCommit.isBlank()) return false
+        if (releaseCommit.equals(currentCommit, ignoreCase = true)) return false
+        if (releaseEpochSec != null && currentCommitEpochSec > 0L) {
+            return releaseEpochSec > currentCommitEpochSec + 30L
+        }
+        return true
+    }
+
     private fun isNewer(latest: String, current: String): Boolean {
         val l = parseVersion(latest)
         val c = parseVersion(current)

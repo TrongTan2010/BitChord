@@ -1781,4 +1781,10 @@
     <string name="mochy_fx_echo_time">זמן השהיה</string>
     <string name="mochy_fx_echo_feedback">משוב</string>
     <string name="mochy_fx_echo_pingpong">קפיצת פינג-פונג</string>
+    <string name="auto_check_updates">בדיקה אוטומטית של עדכונים</string>
+    <string name="auto_check_updates_subtitle">בדוק אוטומטית גרסאות חדשות ב-GitHub Releases</string>
+    <string name="check_for_updates">בדוק עדכונים</string>
+    <string name="checking_for_updates">בודק עדכונים…</string>
+    <string name="up_to_date">מעודכן (v%1$s)</string>
+    <string name="update_check_failed">לא ניתן לבדוק עדכונים. הקש לניסיון חוזר.</string>
 </resources>
