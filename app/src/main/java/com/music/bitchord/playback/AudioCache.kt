@@ -1196,7 +1196,10 @@ object AudioCache {
 
             override fun open(dataSpec: DataSpec): Long {
                 val scheme = dataSpec.uri.scheme
-                activeDs = if (scheme == "file" || scheme == "content") {
+                // Ephemeral HLS/DASH manifests carry short-lived signed segment URLs;
+                // bypass SimpleCache so re-opening or replaying never reads a stale playlist.
+                val isManifestReopen = dataSpec.uri.getQueryParameter("manifest_reopen") != null
+                activeDs = if (scheme == "file" || scheme == "content" || isManifestReopen) {
                     upstreamDs
                 } else {
                     settleDirectEntry(dataSpec.uri)

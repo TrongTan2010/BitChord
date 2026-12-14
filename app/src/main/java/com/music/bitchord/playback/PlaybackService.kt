@@ -1608,12 +1608,18 @@ class PlaybackService : MediaLibraryService() {
                     NerdStats.recordSource(fullMediaId, sourceName)
                 }
                 NerdStats.recordSource(trackParam, sourceName)
+                val isYouTubeFallbackStream = directYouTube ||
+                    stream.sourceConfigId?.let { SourceRegistry.config(it)?.kind } == SourceKind.YOUTUBE ||
+                    stream.url.contains("googlevideo.com", ignoreCase = true)
+                val resolvedHeaders = when {
+                    directYouTube -> StreamResolver.mediaHeadersFor(stream.url)
+                    stream.headers.isNotEmpty() -> stream.headers
+                    isYouTubeFallbackStream -> StreamResolver.mediaHeadersFor(stream.url)
+                    else -> emptyMap()
+                }
                 return@Resolver dataSpec.buildUpon()
                     .setUri(Uri.parse(stream.url))
-                    .setHttpRequestHeaders(
-                        if (directYouTube) StreamResolver.mediaHeadersFor(stream.url)
-                        else stream.headers,
-                    )
+                    .setHttpRequestHeaders(resolvedHeaders)
                     .build()
             }
             val videoId = dataSpec.uri.getQueryParameter("v")

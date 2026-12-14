@@ -1,5 +1,6 @@
 package com.music.bitchord.data.sources
 
+import com.music.bitchord.data.TrackLog
 import com.music.bitchord.data.YtMusicRepository
 import com.music.bitchord.data.innertube.StreamResolver
 import com.music.bitchord.data.model.SearchFilter
@@ -51,8 +52,19 @@ class YouTubeSource(
         waitForAll: Boolean,
         request: StreamRequest?,
         target: TrackMatcher.Target?,
-    ): List<Song> =
-        YtMusicRepository.search(query, SearchFilter.SONGS)
+    ): List<Song> {
+        val songs = YtMusicRepository.search(query, SearchFilter.SONGS)
+            .getOrDefault(emptyList())
+            .filterIsInstance<SearchResult.Track>()
+            .map { it.song }
+        if (songs.size >= 3) return songs.take(limit)
+        val videos = searchVideos(query, limit)
+        return (songs + videos).distinctBy { it.videoId }.take(limit)
+    }
+
+    /** Fallback video search for remixes, edits, and uploads absent from YouTube Music's Songs shelf. */
+    suspend fun searchVideos(query: String, limit: Int): List<Song> =
+        YtMusicRepository.search(query, SearchFilter.VIDEOS)
             .getOrDefault(emptyList())
             .filterIsInstance<SearchResult.Track>()
             .map { it.song }
@@ -69,7 +81,18 @@ class YouTubeSource(
      * where the format list is actually in hand.
      */
     override suspend fun stream(trackId: String, request: StreamRequest): SourceStream? {
+        TrackLog.d(TAG, "YouTubeSource: resolving videoId=$trackId")
         val url = StreamResolver.resolve(trackId)
-        return SourceStream(url = url, format = StreamFormat(codec = "opus"))
+        val headers = StreamResolver.mediaHeadersFor(url)
+        return SourceStream(
+            url = url,
+            headers = headers,
+            format = StreamFormat(codec = "opus"),
+            sourceConfigId = configId,
+        )
+    }
+
+    private companion object {
+        const val TAG = "BitChord"
     }
 }

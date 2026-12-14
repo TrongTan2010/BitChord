@@ -49,6 +49,13 @@ open class SoundCloudApiClient(
     private val onAuthRejected: (() -> Unit)? = null,
 ) {
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
+    @Volatile
+    private var rejectedOAuthToken: String? = null
+
+    private fun activeOAuthToken(): String? {
+        val raw = oauthTokenProvider()?.takeIf { it.isNotBlank() } ?: return null
+        return if (raw == rejectedOAuthToken) null else raw
+    }
 
     open suspend fun searchTracks(query: String, limit: Int = 25): List<SoundCloudTrack> =
         withContext(Dispatchers.IO) {
@@ -117,70 +124,109 @@ open class SoundCloudApiClient(
         withContext(Dispatchers.IO) {
             val cleanId = rawId.trim()
             if (cleanId.isEmpty()) return@withContext null
-            val (track, clientId) = apiGetJson("/tracks/$cleanId", allowOAuth = true)
+            val (track, initialClientId) = apiGetJson("/tracks/$cleanId", allowOAuth = true)
             val transcodings = track.obj("media")?.arr("transcodings")
                 ?.mapNotNull { it as? JsonObject }
                 ?: return@withContext null
-            val chosen = pickBestTranscoding(transcodings) ?: return@withContext null
-            val transcodeUrl = chosen.str("url") ?: return@withContext null
-            val auth = track.str("track_authorization")
-            val sep = if (transcodeUrl.contains("?")) "&" else "?"
-            val resolveUrl = buildString {
-                append(transcodeUrl).append(sep).append("client_id=").append(clientId)
-                if (!auth.isNullOrBlank()) {
-                    append("&track_authorization=").append(URLEncoder.encode(auth, "UTF-8"))
-                }
-            }
+            val candidates = orderedTranscodings(transcodings)
+            if (candidates.isEmpty()) return@withContext null
 
-            val (code, body) = executeGet(resolveUrl, oauthToken = oauthTokenProvider(), includeOrigin = true)
-            val resolvedJson = if (code in 200..299) {
-                body
-            } else if ((code == 401 || code == 403)) {
-                val freshId = clientIdManager.getClientId(forceRefresh = true)
-                    ?: throw SoundCloudApiException(code, "SoundCloud stream blocked ($code)")
-                val retryUrl = buildString {
-                    append(transcodeUrl).append(sep).append("client_id=").append(freshId)
+            val auth = track.str("track_authorization")
+            var activeClientId = initialClientId
+            var lastError: SoundCloudApiException? = null
+
+            for (chosen in candidates) {
+                val transcodeUrl = chosen.str("url") ?: continue
+                val sep = if (transcodeUrl.contains("?")) "&" else "?"
+                fun buildResolveUrl(cid: String) = buildString {
+                    append(transcodeUrl).append(sep).append("client_id=").append(cid)
                     if (!auth.isNullOrBlank()) {
                         append("&track_authorization=").append(URLEncoder.encode(auth, "UTF-8"))
                     }
                 }
-                val (retryCode, retryBody) = executeGet(retryUrl, oauthToken = null, includeOrigin = true)
-                if (retryCode !in 200..299) {
-                    throw SoundCloudApiException(retryCode, "SoundCloud stream failed ($retryCode)")
+
+                val token = activeOAuthToken()
+                val (code, body) = executeGet(buildResolveUrl(activeClientId), oauthToken = token, includeOrigin = true)
+                val resolvedJson = when {
+                    code in 200..299 -> body
+                    code == 401 || code == 403 -> {
+                        var retryBody: String? = null
+                        if (token != null) {
+                            val (noAuthCode, noAuthBody) = executeGet(
+                                buildResolveUrl(activeClientId),
+                                oauthToken = null,
+                                includeOrigin = true,
+                            )
+                            if (noAuthCode in 200..299) {
+                                rejectedOAuthToken = token
+                                onAuthRejected?.invoke()
+                                retryBody = noAuthBody
+                            }
+                        }
+                        if (retryBody == null) {
+                            val freshId = clientIdManager.getClientId(forceRefresh = true)
+                            if (freshId != null) {
+                                activeClientId = freshId
+                                val (freshCode, freshBody) = executeGet(
+                                    buildResolveUrl(freshId),
+                                    oauthToken = null,
+                                    includeOrigin = true,
+                                )
+                                if (freshCode in 200..299) {
+                                    if (token != null) {
+                                        rejectedOAuthToken = token
+                                        onAuthRejected?.invoke()
+                                    }
+                                    retryBody = freshBody
+                                } else {
+                                    lastError = SoundCloudApiException(freshCode, "SoundCloud stream failed ($freshCode)")
+                                }
+                            } else {
+                                lastError = SoundCloudApiException(code, "SoundCloud stream blocked ($code)")
+                            }
+                        }
+                        retryBody
+                    }
+                    else -> {
+                        lastError = SoundCloudApiException(code, "SoundCloud stream failed ($code)")
+                        null
+                    }
+                } ?: continue
+
+                val streamUrl = runCatching { json.parseToJsonElement(resolvedJson).jsonObject.str("url") }
+                    .getOrNull()
+                    ?.takeIf { it.isNotBlank() }
+                    ?: continue
+
+                val format = chosen.obj("format")
+                val protocol = format?.str("protocol").orEmpty()
+                val isHls = protocol.equals("hls", ignoreCase = true)
+                val rawMime = format?.str("mime_type") ?: "audio/mpeg"
+                val preset = chosen.str("preset").orEmpty()
+                val mimeType = if (isHls) "application/x-mpegURL" else rawMime.substringBefore(";").trim()
+                val codec = when {
+                    rawMime.contains("opus", ignoreCase = true) -> "opus"
+                    rawMime.contains("mp4a", ignoreCase = true) || rawMime.contains("mp4", ignoreCase = true) -> "aac"
+                    else -> "mp3"
                 }
-                retryBody
-            } else {
-                throw SoundCloudApiException(code, "SoundCloud stream failed ($code)")
+                val bitrateKbps = when {
+                    preset.contains("160", ignoreCase = true) -> 160
+                    preset.contains("96", ignoreCase = true) -> 96
+                    isHls && codec == "opus" -> 64
+                    else -> 128
+                }
+
+                return@withContext SoundCloudStream(
+                    streamUrl = streamUrl,
+                    mimeType = mimeType,
+                    isHls = isHls,
+                    codec = codec,
+                    bitrateKbps = bitrateKbps,
+                )
             }
 
-            val streamUrl = runCatching { json.parseToJsonElement(resolvedJson).jsonObject.str("url") }
-                .getOrNull()
-                ?.takeIf { it.isNotBlank() }
-                ?: return@withContext null
-
-            val format = chosen.obj("format")
-            val protocol = format?.str("protocol").orEmpty()
-            val isHls = protocol.equals("hls", ignoreCase = true)
-            val rawMime = format?.str("mime_type") ?: "audio/mpeg"
-            val mimeType = if (isHls) "application/x-mpegURL" else rawMime.substringBefore(";").trim()
-            val codec = when {
-                rawMime.contains("opus", ignoreCase = true) -> "opus"
-                rawMime.contains("mp4a", ignoreCase = true) -> "aac"
-                else -> "mp3"
-            }
-            val bitrateKbps = when {
-                isHls && codec == "opus" -> 64
-                rawMime.contains("mpeg", ignoreCase = true) -> 128
-                else -> 128
-            }
-
-            SoundCloudStream(
-                streamUrl = streamUrl,
-                mimeType = mimeType,
-                isHls = isHls,
-                codec = codec,
-                bitrateKbps = bitrateKbps,
-            )
+            if (lastError != null) throw lastError
+            null
         }
 
     open suspend fun fetchCurrentUser(oauthToken: String): SoundCloudUser? =
@@ -446,7 +492,11 @@ open class SoundCloudApiClient(
             ?: clientIdManager.getClientId(forceRefresh = true)
             ?: throw SoundCloudApiException(0, "Unable to acquire SoundCloud client_id")
 
-        val token = if (allowOAuth) oauthTokenProvider() else null
+        val token = if (allowOAuth) {
+            if (requireOAuth) oauthTokenProvider() else activeOAuthToken()
+        } else {
+            null
+        }
         if (requireOAuth && token.isNullOrBlank()) {
             throw SoundCloudApiException(401, "SoundCloud account not connected")
         }
@@ -461,17 +511,30 @@ open class SoundCloudApiClient(
 
         if (code == 401 || code == 403) {
             if (requireOAuth) {
+                if (token != null) rejectedOAuthToken = token
                 onAuthRejected?.invoke()
                 throw SoundCloudApiException(code, "SoundCloud session rejected ($code)")
             }
-            // If an expired user OAuth token caused the rejection on a public endpoint, drop OAuth
-            // and also refresh client_id once in case client_id rotated.
+            // If a user OAuth token caused the 401/403 on a public endpoint, drop OAuth first
+            // using the current client_id so we avoid an unnecessary web scrape.
+            if (token != null) {
+                val (noAuthCode, noAuthBody) = executeGet(firstUrl, oauthToken = null, includeOrigin = true)
+                if (noAuthCode in 200..299) {
+                    rejectedOAuthToken = token
+                    onAuthRejected?.invoke()
+                    return@withContext parseObject(noAuthBody, noAuthCode) to clientId
+                }
+            }
+            // Otherwise refresh client_id once in case the public client_id rotated.
             val freshClientId = clientIdManager.getClientId(forceRefresh = true)
                 ?: throw SoundCloudApiException(code, "SoundCloud API error $code")
             val retryUrl = "$apiBase$pathAndQuery${sep}client_id=$freshClientId"
             val (retryCode, retryBody) = executeGet(retryUrl, oauthToken = null, includeOrigin = true)
             if (retryCode in 200..299) {
-                if (token != null) onAuthRejected?.invoke()
+                if (token != null) {
+                    rejectedOAuthToken = token
+                    onAuthRejected?.invoke()
+                }
                 return@withContext parseObject(retryBody, retryCode) to freshClientId
             }
             throw SoundCloudApiException(retryCode, "SoundCloud API error $retryCode")
@@ -552,21 +615,43 @@ open class SoundCloudApiClient(
         )
     }
 
-    internal fun pickBestTranscoding(transcodings: List<JsonObject>): JsonObject? {
+    internal fun pickBestTranscoding(transcodings: List<JsonObject>): JsonObject? =
+        orderedTranscodings(transcodings).firstOrNull()
+
+    /**
+     * Ranks SoundCloud transcodings from best directly playable format down to fallback.
+     *
+     * Note: SoundCloud's adaptive `abr_sq` / `abr_hq` entries declare `mime_type: "audio/mpegurl"`,
+     * which does NOT resolve to a plain playlist URL and contains the substring `"mpeg"`. We
+     * match `audio/mpeg` strictly on its base MIME type and rank `audio/mpegurl` last so modern
+     * tracks pick their working `aac_160k` (`hls`, `audio/mp4`) stream instead.
+     */
+    internal fun orderedTranscodings(transcodings: List<JsonObject>): List<JsonObject> {
         val nonSnipped = transcodings.filter { it.bool("snipped") != true }
         val pool = nonSnipped.ifEmpty { transcodings }
-        return pool.firstOrNull {
-            val fmt = it.obj("format")
-            fmt?.str("protocol") == "progressive" && fmt.str("mime_type")?.contains("mpeg", ignoreCase = true) == true
-        } ?: pool.firstOrNull {
-            it.obj("format")?.str("protocol") == "progressive"
-        } ?: pool.firstOrNull {
-            val fmt = it.obj("format")
-            fmt?.str("protocol") == "hls" && fmt.str("mime_type")?.contains("opus", ignoreCase = true) == true
-        } ?: pool.firstOrNull {
-            val fmt = it.obj("format")
-            fmt?.str("protocol") == "hls" && fmt.str("mime_type")?.contains("mpeg", ignoreCase = true) == true
-        } ?: pool.firstOrNull()
+        return pool.sortedBy { tr ->
+            val fmt = tr.obj("format")
+            val protocol = fmt?.str("protocol")?.lowercase().orEmpty()
+            val rawMime = fmt?.str("mime_type")?.lowercase().orEmpty()
+            val baseMime = rawMime.substringBefore(";").trim()
+            val preset = tr.str("preset")?.lowercase().orEmpty()
+            val isAbrManifest = baseMime == "audio/mpegurl" || preset.startsWith("abr_")
+            when {
+                isAbrManifest -> 90
+                protocol == "progressive" && baseMime == "audio/mpeg" -> 0
+                protocol == "progressive" -> 10
+                protocol == "hls" && (rawMime.contains("mp4a") || baseMime == "audio/mp4") -> {
+                    when {
+                        preset.contains("160") -> 20
+                        preset.contains("96") -> 22
+                        else -> 21
+                    }
+                }
+                protocol == "hls" && rawMime.contains("opus") -> 30
+                protocol == "hls" && baseMime == "audio/mpeg" -> 40
+                else -> 50
+            }
+        }
     }
 
     companion object {

@@ -402,4 +402,88 @@ class MultiSourceFallbackTest {
         assertEquals(1, tracks.size)
         assertEquals("Night Drive", tracks.single().title)
     }
+
+    @Test
+    fun soundcloud_prefersHlsAac160OverBrokenAbrMpegurlAndFallsBackAcrossTranscodings() = runBlocking {
+        val base = baseUrl()
+        var webScrapeCount = 0
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val path = request.path.orEmpty()
+                val hasAuth = request.getHeader("Authorization") != null
+                return when {
+                    path == "/web" -> {
+                        webScrapeCount++
+                        MockResponse().setResponseCode(200).setBody("<html>no id</html>")
+                    }
+                    path.startsWith("/tracks/308") && hasAuth ->
+                        MockResponse().setResponseCode(401).setBody("Expired OAuth")
+                    path.startsWith("/tracks/308") -> MockResponse().setResponseCode(200).setBody(
+                        """
+                        {
+                          "id": 308,
+                          "kind": "track",
+                          "title": "Modern HLS Track",
+                          "duration": 210000,
+                          "user": {"username": "Artist"},
+                          "media": {
+                            "transcodings": [
+                              {
+                                "url": "$base/transcode/abr",
+                                "preset": "abr_sq",
+                                "snipped": false,
+                                "format": {"protocol": "hls", "mime_type": "audio/mpegurl"}
+                              },
+                              {
+                                "url": "$base/transcode/aac96",
+                                "preset": "aac_96k",
+                                "snipped": false,
+                                "format": {"protocol": "hls", "mime_type": "audio/mp4; codecs=\"mp4a.40.2\""}
+                              },
+                              {
+                                "url": "$base/transcode/aac160",
+                                "preset": "aac_160k",
+                                "snipped": false,
+                                "format": {"protocol": "hls", "mime_type": "audio/mp4; codecs=\"mp4a.40.2\""}
+                              }
+                            ]
+                          }
+                        }
+                        """.trimIndent(),
+                    )
+                    path.startsWith("/transcode/abr") -> MockResponse().setResponseCode(200).setBody("""{}""")
+                    path.startsWith("/transcode/aac160") -> MockResponse().setResponseCode(200)
+                        .setBody("""{"url":"https://playback.media-streaming.soundcloud.cloud/track/aac_160k/playlist.m3u8"}""")
+                    path.startsWith("/transcode/aac96") -> MockResponse().setResponseCode(200)
+                        .setBody("""{"url":"https://playback.media-streaming.soundcloud.cloud/track/aac_96k/playlist.m3u8"}""")
+                    else -> MockResponse().setResponseCode(404)
+                }
+            }
+        }
+
+        val idManager = SoundCloudClientIdManager(httpClient = { client }, webUrl = "$base/web")
+        idManager.seedForTests("valid1234567890abcdef12345678901")
+        var rejectedCount = 0
+        val api = SoundCloudApiClient(
+            httpClient = { client },
+            apiBase = base,
+            clientIdManager = idManager,
+            oauthTokenProvider = { "expired-oauth-token" },
+            onAuthRejected = { rejectedCount++ },
+        )
+        val scSource = SoundCloudSource(
+            config = SourceConfig(id = "soundcloud", kind = SourceKind.SOUNDCLOUD, enabled = true),
+            api = api,
+            clientIdManager = idManager,
+        )
+
+        val stream = scSource.stream("308", StreamRequest.Best)
+        assertNotNull(stream)
+        assertEquals("https://playback.media-streaming.soundcloud.cloud/track/aac_160k/playlist.m3u8", stream!!.url)
+        assertEquals("aac", stream.format.codec)
+        assertEquals(160, stream.format.kbps)
+        assertEquals("application/x-mpegURL", StreamContainer.manifestMimeOf(stream.url))
+        assertEquals(0, webScrapeCount)
+        assertEquals(1, rejectedCount)
+    }
 }

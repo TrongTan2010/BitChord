@@ -253,6 +253,7 @@ object SourceResolver {
         }
 
         // SoundCloud / Spotify failures or unstreamable tracks prioritize YouTube Music fallback.
+        var triedYouTubeFallback = false
         if (pinned?.kind == SourceKind.SOUNDCLOUD ||
             pinned?.kind == SourceKind.SPOTIFY ||
             configId.contains("soundcloud", ignoreCase = true) ||
@@ -260,6 +261,7 @@ object SourceResolver {
         ) {
             val youtube = active.firstOrNull { it.kind == SourceKind.YOUTUBE }
             if (youtube != null) {
+                triedYouTubeFallback = true
                 youtubeFallbackFrom(youtube, target)?.let { return it }
             }
         }
@@ -267,7 +269,8 @@ object SourceResolver {
         val fallbacks = active.filterNot {
             it.configId == configId ||
                 it.kind == SourceKind.SOUNDCLOUD ||
-                it.kind == SourceKind.SPOTIFY
+                it.kind == SourceKind.SPOTIFY ||
+                (triedYouTubeFallback && it.kind == SourceKind.YOUTUBE)
         }
         val (fallbackSource, stream) = bestAcross(fallbacks, target, request) ?: return null
         TrackLog.d(TAG, "fallback: '${target.title}' served by ${fallbackSource.displayName}")
@@ -430,21 +433,51 @@ object SourceResolver {
         target: TrackMatcher.Target,
     ): SourceStream? {
         if (target.title.isBlank() || target.isVideo) return null
-        return (matchAndStream(
+        val triedStreamIds = HashSet<String>()
+        val direct = matchAndStream(
             source = youtube,
             target = target,
             request = StreamRequest.Best,
             strictLength = target.durationSec != null,
             requireSharedArtist = target.artist.isNotBlank(),
+            skipStreamIds = triedStreamIds,
         ) ?: matchAndStream(
             source = youtube,
             target = target,
             request = StreamRequest.Best,
             strictLength = false,
             requireSharedArtist = false,
-        ))?.also {
+            skipStreamIds = triedStreamIds,
+        ) ?: youtubeVideoFallback(youtube, target, triedStreamIds)
+        return direct?.also {
             TrackLog.d(TAG, "YouTube fallback matched '${target.title}' via ${youtube.displayName}")
         }
+    }
+
+    /**
+     * Last-resort YouTube video lookup for tracks (Douyin remixes, SoundCloud edits,
+     * unofficial uploads) that aren't indexed under YouTube Music's Songs shelf.
+     */
+    private suspend fun youtubeVideoFallback(
+        youtube: MusicSource,
+        target: TrackMatcher.Target,
+        skipStreamIds: MutableSet<String>,
+    ): SourceStream? {
+        val ytSource = youtube as? YouTubeSource ?: return null
+        val query = TrackMatcher.queries(target).firstOrNull() ?: return null
+        val candidates = attempt(ytSource) { ytSource.searchVideos(query, MATCH_CANDIDATES) }
+            .orEmpty()
+        if (candidates.isEmpty()) return null
+        val ranked = TrackMatcher.ranked(candidates, target).ifEmpty {
+            candidates.take(2)
+        }
+        return streamBest(
+            source = ytSource,
+            matches = ranked,
+            target = target,
+            request = StreamRequest.Best,
+            skipStreamIds = skipStreamIds,
+        )
     }
 
     /**
@@ -1150,6 +1183,7 @@ object SourceResolver {
         driftSec: Int = UPGRADE_DRIFT_SEC,
         lengthLater: (suspend () -> Int?)? = null,
         checkFileLength: Boolean = false,
+        skipStreamIds: MutableSet<String>? = null,
     ): SourceStream? {
         var matchOn = target
         for (query in TrackMatcher.queries(target)) {
@@ -1239,6 +1273,7 @@ object SourceResolver {
                 // Only the patient lookups can afford to open more than one row.
                 compareRows = waitForAll,
                 checkFileLength = checkFileLength,
+                skipStreamIds = skipStreamIds,
             )
         }
         return null
@@ -1349,6 +1384,7 @@ object SourceResolver {
         sameLengthSec: Int = SAME_RECORDING_SEC,
         compareRows: Boolean = false,
         checkFileLength: Boolean = false,
+        skipStreamIds: MutableSet<String>? = null,
     ): SourceStream? {
         val wantsLossless = request is StreamRequest.Lossless
         val ordered = preferred(matches, target, wantsLossless, sameLengthSec)
@@ -1361,6 +1397,7 @@ object SourceResolver {
                 if (best.format.isDolbyAtmos || match.sourceQuality != ModuleSource.LOSSLESS) break
             }
             val trackId = SourceRegistry.parseTrackKey(match.videoId)?.second ?: match.videoId
+            if (skipStreamIds != null && !skipStreamIds.add(trackId)) continue
             val opened = attempt(source) { source.stream(trackId, request) } ?: continue
             // The row this URL came from knows how long the recording is; the
             // URL itself doesn't. Carried along so a caller swapping this into
