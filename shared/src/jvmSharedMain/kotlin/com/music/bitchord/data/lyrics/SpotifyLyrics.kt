@@ -17,6 +17,8 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
+import java.util.Locale
+import kotlin.math.abs
 
 /**
  * Synced (and unsynced fallback) lyrics from Spotify's `color-lyrics/v2` endpoint,
@@ -31,6 +33,16 @@ import kotlinx.serialization.json.longOrNull
 object SpotifyLyrics {
 
     private val SPOTIFY_TRACK_ID = Regex("""[A-Za-z0-9]{22}""")
+    private val YOUTUBE_ID = Regex("""[A-Za-z0-9_-]{11}""")
+
+    /**
+     * Maximum allowed length difference between a matched Spotify studio track and
+     * the currently playing stream before timestamps are considered drifted (e.g.,
+     * a YouTube music video with a long visual intro/outro).
+     */
+    internal const val DURATION_TOLERANCE_MS = 3_500L
+    private const val MAX_ALIGN_SHIFT_MS = 45_000L
+    private const val ALIGN_CONSISTENCY_MS = 1_500L
 
     suspend fun lyrics(
         videoId: String,
@@ -53,7 +65,32 @@ object SpotifyLyrics {
         val matched = findBestSpotifyTrack(cleanTitle, artist.trim(), durationMs, excludeId = directId)
             ?: return@withContext null
         val payload = SpotifyLibrary.colorLyrics(matched.id, matched.imageUrl) ?: return@withContext null
-        parseSpotifyColorLyrics(payload)
+        val parsed = parseSpotifyColorLyrics(payload) ?: return@withContext null
+
+        val isSynced = parsed.any { it.timeMs > 0L }
+        val durationDriftMs = if (durationMs > 0L && matched.durationMs > 0L) {
+            abs(matched.durationMs - durationMs)
+        } else {
+            0L
+        }
+        if (isSynced && durationDriftMs > DURATION_TOLERANCE_MS) {
+            // Playing audio differs meaningfully in duration from Spotify's studio master
+            // (typical when playing a YouTube MV). Try to shift Spotify's synced lyrics
+            // onto the playing video's own timed anchor; if no reliable alignment exists,
+            // abstain rather than showing lyrics tens of seconds off.
+            val anchor = fetchYouTubeAnchor(videoId)
+            return@withContext anchor?.let { alignLyricsToAnchor(parsed, it) }
+        }
+        parsed
+    }
+
+    private suspend fun fetchYouTubeAnchor(videoId: String): List<LyricLine>? {
+        if (!YOUTUBE_ID.matches(videoId)) return null
+        val ytm = runCatching { YouTubeMusicLyrics.lyrics(videoId) }.getOrNull()
+            ?.takeIf { lines -> lines.any { !it.isGap && it.timeMs > 0L } }
+        if (ytm != null) return ytm
+        return runCatching { YouTubeTranscriptLyrics.lyrics(videoId) }.getOrNull()
+            ?.takeIf { lines -> lines.any { !it.isGap && it.timeMs > 0L } }
     }
 
     internal fun extractDirectSpotifyTrackId(videoId: String): String? {
@@ -87,8 +124,18 @@ object SpotifyLyrics {
 
             val byId = hits.associateBy { it.id }
             val candidates = hits.map { it.toMatchSong() }
-            val exact = TrackMatcher.best(candidates, target)
-            if (exact != null) return byId[exact.videoId]
+            val ranked = TrackMatcher.ranked(candidates, target)
+            if (ranked.isEmpty()) continue
+            val durationMatch = if (durationMs > 0L) {
+                ranked.firstNotNullOfOrNull { song ->
+                    byId[song.videoId]?.takeIf { hit ->
+                        hit.durationMs > 0L && abs(hit.durationMs - durationMs) <= DURATION_TOLERANCE_MS
+                    }
+                }
+            } else {
+                null
+            }
+            return durationMatch ?: byId[ranked.first().videoId]
         }
         return null
     }
@@ -105,6 +152,123 @@ object SpotifyLyrics {
             albumName = album,
         )
     }
+
+    /**
+     * Estimates a constant time offset (`anchorTimeMs - candidateTimeMs`) between a
+     * studio lyric track ([candidate]) and timed lyrics/captions from the actual
+     * playing video ([anchor]), shifting [candidate] when at least two matched lines
+     * agree consistently within [ALIGN_CONSISTENCY_MS].
+     *
+     * Returns `null` if no reliable offset can be established.
+     */
+    internal fun alignLyricsToAnchor(
+        candidate: List<LyricLine>,
+        anchor: List<LyricLine>,
+    ): List<LyricLine>? {
+        val candSung = candidate.filter { !it.isGap && it.text.isNotBlank() }
+        val anchorSung = anchor.filter { !it.isGap && it.text.isNotBlank() && it.timeMs > 0L }
+        if (candSung.size < 2 || anchorSung.size < 2) return null
+
+        val candNormalized = candSung.map { it to normalizeLyricForMatch(it.text) }
+            .filter { it.second.isNotEmpty() }
+        val anchorNormalized = anchorSung.map { it to normalizeLyricForMatch(it.text) }
+            .filter { it.second.isNotEmpty() }
+        if (candNormalized.size < 2 || anchorNormalized.size < 2) return null
+
+        val candCounts = candNormalized.groupingBy { it.second }.eachCount()
+        val anchorCounts = anchorNormalized.groupingBy { it.second }.eachCount()
+        val uniqueAnchorByText = anchorNormalized
+            .filter { anchorCounts[it.second] == 1 }
+            .associate { it.second to it.first.timeMs }
+        val anchorTokenSets = anchorNormalized.map { (line, norm) ->
+            Triple(line.timeMs, norm, norm.split(' ').filter { it.isNotEmpty() }.toSet())
+        }
+
+        val deltas = mutableListOf<Long>()
+        for ((line, norm) in candNormalized) {
+            // Skip repeated chorus lines so duplicate occurrences don't pair across verses.
+            if (candCounts[norm] != 1) continue
+            val exactAnchorMs = uniqueAnchorByText[norm]
+            if (exactAnchorMs != null) {
+                deltas += exactAnchorMs - line.timeMs
+                continue
+            }
+            val candTokens = norm.split(' ').filter { it.isNotEmpty() }.toSet()
+            if (candTokens.size < 3) continue
+            var bestScore = 0.0
+            var secondScore = 0.0
+            var bestAnchorMs = -1L
+            for ((anchorMs, _, anchorTokens) in anchorTokenSets) {
+                if (anchorTokens.size < 3) continue
+                val intersection = candTokens.count { it in anchorTokens }
+                if (intersection == 0) continue
+                val union = candTokens.size + anchorTokens.size - intersection
+                val score = intersection.toDouble() / union.toDouble()
+                if (score > bestScore) {
+                    secondScore = bestScore
+                    bestScore = score
+                    bestAnchorMs = anchorMs
+                } else if (score > secondScore) {
+                    secondScore = score
+                }
+            }
+            if (bestAnchorMs >= 0L && bestScore >= 0.70 && (bestScore - secondScore) >= 0.10) {
+                deltas += bestAnchorMs - line.timeMs
+            }
+        }
+
+        if (deltas.size < 2) return null
+        deltas.sort()
+        val median = deltas[deltas.size / 2]
+        if (abs(median) > MAX_ALIGN_SHIFT_MS) return null
+        val consistent = deltas.count { abs(it - median) <= ALIGN_CONSISTENCY_MS }
+        if (consistent < 2 || consistent * 2 < deltas.size) return null
+
+        return candidate.shiftLyricsBy(median)
+    }
+
+    private val NON_WORD_REGEX = Regex("""[^\p{L}\p{N}\s]+""")
+    private val MULTI_SPACE_REGEX = Regex("""\s+""")
+
+    private fun normalizeLyricForMatch(text: String): String =
+        text.lowercase(Locale.ROOT)
+            .replace(NON_WORD_REGEX, " ")
+            .replace(MULTI_SPACE_REGEX, " ")
+            .trim()
+}
+
+internal fun List<LyricLine>.shiftLyricsBy(deltaMs: Long): List<LyricLine> {
+    if (deltaMs == 0L || isEmpty()) return this
+    val body = dropWhile { it.isGap && it.timeMs == 0L }
+    val shifted = body.map { it.shiftBy(deltaMs) }
+    if (shifted.isEmpty()) return shifted
+    val first = shifted.first()
+    return if (!first.isGap && first.timeMs >= MIN_GAP_MS) {
+        listOf(LyricLine(0L, "")) + shifted
+    } else {
+        shifted
+    }
+}
+
+private fun LyricLine.shiftBy(deltaMs: Long): LyricLine {
+    val newTimeMs = (timeMs + deltaMs).coerceAtLeast(0L)
+    val newSungUntilMs = sungUntilMs?.let { (it + deltaMs).coerceAtLeast(newTimeMs) }
+    val newWords = words.map { word ->
+        val wStart = (word.startMs + deltaMs).coerceAtLeast(0L)
+        val wEnd = (word.endMs + deltaMs).coerceAtLeast(wStart)
+        val newSyllables = word.syllables.map { syl ->
+            val sStart = (syl.startMs + deltaMs).coerceAtLeast(0L)
+            val sEnd = (syl.endMs + deltaMs).coerceAtLeast(sStart)
+            syl.copy(startMs = sStart, endMs = sEnd)
+        }
+        word.copy(startMs = wStart, endMs = wEnd, syllables = newSyllables)
+    }
+    return copy(
+        timeMs = newTimeMs,
+        words = newWords,
+        sungUntilMs = newSungUntilMs,
+        background = background?.shiftBy(deltaMs),
+    )
 }
 
 /**

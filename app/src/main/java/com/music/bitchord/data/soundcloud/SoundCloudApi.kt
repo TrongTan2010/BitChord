@@ -453,6 +453,8 @@ open class SoundCloudApiClient(
                 thumbnailUrl = track.artworkUrl,
                 videoId = SourceRegistry.trackKey(configId, track.rawId.toString()),
                 browseId = null,
+                durationText = formatDuration(track.durationSec),
+                albumName = track.album,
             )
         }
         return HomeShelf(title = title, items = items)
@@ -471,6 +473,8 @@ open class SoundCloudApiClient(
                 thumbnailUrl = track.artworkUrl,
                 videoId = SourceRegistry.trackKey(configId, track.rawId.toString()),
                 browseId = null,
+                durationText = formatDuration(track.durationSec),
+                albumName = track.album,
             )
         }
         return if (items.isEmpty()) null else HomeShelf(title = "Liked on SoundCloud", items = items)

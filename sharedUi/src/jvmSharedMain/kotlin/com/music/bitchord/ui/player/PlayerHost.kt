@@ -346,8 +346,8 @@ internal val PlayerSettings: PlayerSettingsSource
 private val defaultAutoMixArtwork: StateFlow<AutoMixArtworkPreferences> = MutableStateFlow(AutoMixArtworkPreferences())
 
 /** The lyric offset sheet's range, in milliseconds either way. */
-const val MIN_LYRICS_OFFSET_MS = -5_000
-const val MAX_LYRICS_OFFSET_MS = 5_000
+const val MIN_LYRICS_OFFSET_MS = -30_000
+const val MAX_LYRICS_OFFSET_MS = 30_000
 
 /** A system output level, 0..1, and the means to set it. */
 interface SystemVolume {

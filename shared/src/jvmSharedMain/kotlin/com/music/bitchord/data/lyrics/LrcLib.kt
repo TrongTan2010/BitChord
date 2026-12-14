@@ -53,6 +53,8 @@ object LrcLib {
             ?.get("syncedLyrics")?.jsonPrimitive?.contentOrNull
     }
 
+    private const val MAX_DURATION_DRIFT_SECONDS = 5.0
+
     /**
      * Fuzzy fallback. Prefers whichever hit is closest in length to what we're
      * actually playing — same song, different edit, would drift otherwise.
@@ -66,6 +68,10 @@ object LrcLib {
         val hits = json.parseToJsonElement(body) as? JsonArray ?: return null
         return hits.mapNotNull { it as? JsonObject }
             .filter { it["syncedLyrics"]?.jsonPrimitive?.contentOrNull?.isNotBlank() == true }
+            .filter { hit ->
+                val d = hit["duration"]?.jsonPrimitive?.doubleOrNull
+                seconds <= 0 || d == null || abs(d - seconds) <= MAX_DURATION_DRIFT_SECONDS
+            }
             .minByOrNull {
                 val d = it["duration"]?.jsonPrimitive?.doubleOrNull ?: 0.0
                 abs(d - seconds)

@@ -1292,14 +1292,19 @@ private fun parseRestSearchArtists(root: JsonObject): List<SpotifyArtist> =
         )
     }
 
-private fun SpotifyTrack.toShelfItem(trackKeyFactory: (String) -> String): com.music.bitchord.data.model.ShelfItem =
-    com.music.bitchord.data.model.ShelfItem(
+private fun SpotifyTrack.toShelfItem(trackKeyFactory: (String) -> String): com.music.bitchord.data.model.ShelfItem {
+    val sec = durationMs / 1000
+    val durationText = if (sec > 0) "${sec / 60}:${(sec % 60).toString().padStart(2, '0')}" else null
+    return com.music.bitchord.data.model.ShelfItem(
         title = title,
         subtitle = artist,
         thumbnailUrl = imageUrl,
         videoId = trackKeyFactory(id),
         browseId = null,
+        durationText = durationText,
+        albumName = album,
     )
+}
 
 /**
  * The widest source of an image's first entry. Spotify lists a playlist's

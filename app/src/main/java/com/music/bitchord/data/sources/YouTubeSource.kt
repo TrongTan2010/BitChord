@@ -52,15 +52,12 @@ class YouTubeSource(
         waitForAll: Boolean,
         request: StreamRequest?,
         target: TrackMatcher.Target?,
-    ): List<Song> {
-        val songs = YtMusicRepository.search(query, SearchFilter.SONGS)
+    ): List<Song> =
+        YtMusicRepository.search(query, SearchFilter.SONGS)
             .getOrDefault(emptyList())
             .filterIsInstance<SearchResult.Track>()
             .map { it.song }
-        if (songs.size >= 3) return songs.take(limit)
-        val videos = searchVideos(query, limit)
-        return (songs + videos).distinctBy { it.videoId }.take(limit)
-    }
+            .take(limit)
 
     /** Fallback video search for remixes, edits, and uploads absent from YouTube Music's Songs shelf. */
     suspend fun searchVideos(query: String, limit: Int): List<Song> =

@@ -10583,6 +10583,8 @@ class PlaybackService : MediaLibraryService() {
             title = title,
             artist = InnertubeParser.artistFromSubtitle(subtitle),
             thumbnailUrl = thumbnailUrl,
+            durationText = durationText,
+            albumName = albumName,
         )
     }
 

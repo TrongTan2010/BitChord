@@ -169,4 +169,57 @@ class SpotifyLyricsTest {
         server.enqueue(MockResponse().setResponseCode(404))
         assertNull(SpotifyLibrary.colorLyrics("4VOvgsv31ZInH0KiCpBgXc"))
     }
+
+    @Test
+    fun alignLyricsToAnchorShiftsStudioLyricsToMatchMvIntro() {
+        val studio = listOf(
+            LyricLine(0L, ""),
+            LyricLine(
+                timeMs = 5_000L,
+                text = "Walking down the midnight street",
+                words = listOf(
+                    LyricWord(
+                        startMs = 5_000L,
+                        endMs = 6_000L,
+                        text = "Walking",
+                        syllables = listOf(
+                            LyricSyllable(5_000L, 5_400L, 0, 4),
+                            LyricSyllable(5_400L, 6_000L, 4, 7),
+                        ),
+                    ),
+                ),
+                sungUntilMs = 8_000L,
+            ),
+            LyricLine(timeMs = 9_000L, text = "Neon lights beneath my feet", sungUntilMs = 12_000L),
+            LyricLine(timeMs = 13_000L, text = "Waiting for the morning sun", sungUntilMs = 16_000L),
+        )
+        // YouTube MV has a 15-second visual intro before vocals start.
+        val mvAnchor = listOf(
+            LyricLine(timeMs = 20_100L, text = "Walking down the midnight street"),
+            LyricLine(timeMs = 24_000L, text = "Neon lights beneath my feet"),
+            LyricLine(timeMs = 27_900L, text = "Waiting for the morning sun"),
+        )
+
+        val aligned = SpotifyLyrics.alignLyricsToAnchor(studio, mvAnchor)
+        assertNotNull(aligned)
+        val sung = aligned!!.filterNot { it.isGap }
+        assertEquals(listOf(20_000L, 24_000L, 28_000L), sung.map { it.timeMs })
+        assertEquals(23_000L, sung[0].sungUntilMs)
+        assertEquals(20_000L, sung[0].words[0].startMs)
+        assertEquals(20_400L, sung[0].words[0].syllables[0].endMs)
+        assertTrue(aligned.first().isGap && aligned.first().timeMs == 0L)
+    }
+
+    @Test
+    fun alignLyricsToAnchorReturnsNullWhenLinesDoNotAgree() {
+        val studio = listOf(
+            LyricLine(timeMs = 5_000L, text = "First unique line here"),
+            LyricLine(timeMs = 10_000L, text = "Second unique line here"),
+        )
+        val unrelated = listOf(
+            LyricLine(timeMs = 20_000L, text = "Completely different song words"),
+            LyricLine(timeMs = 25_000L, text = "Nothing matches at all"),
+        )
+        assertNull(SpotifyLyrics.alignLyricsToAnchor(studio, unrelated))
+    }
 }

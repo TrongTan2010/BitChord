@@ -68,6 +68,7 @@ private val ControlShape = RoundedCornerShape(16.dp)
 private val ScrimColor = Color.Black.copy(alpha = 0.5f)
 private val DrawerMaxWidth = 640.dp
 private const val StepMs = 100
+private const val CoarseStepMs = 1_000
 private const val DismissDragFraction = 0.25f
 
 /** A player drawer for shifting all synced lyrics against the playback clock. */
@@ -223,6 +224,41 @@ internal fun LyricsOffsetSheet(
                             PlayerSettings.setLyricsOffsetMs(offsetMs + StepMs)
                         }
                     }
+                    Spacer(Modifier.height(10.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        OffsetNudgeChip(
+                            label = "−1s",
+                            enabled = offsetMs > MIN_LYRICS_OFFSET_MS,
+                        ) {
+                            haptics.play(Haptic.Select)
+                            PlayerSettings.setLyricsOffsetMs(offsetMs - CoarseStepMs)
+                        }
+                        OffsetNudgeChip(
+                            label = "−0.1s",
+                            enabled = offsetMs > MIN_LYRICS_OFFSET_MS,
+                        ) {
+                            haptics.play(Haptic.Select)
+                            PlayerSettings.setLyricsOffsetMs(offsetMs - StepMs)
+                        }
+                        OffsetNudgeChip(
+                            label = "+0.1s",
+                            enabled = offsetMs < MAX_LYRICS_OFFSET_MS,
+                        ) {
+                            haptics.play(Haptic.Select)
+                            PlayerSettings.setLyricsOffsetMs(offsetMs + StepMs)
+                        }
+                        OffsetNudgeChip(
+                            label = "+1s",
+                            enabled = offsetMs < MAX_LYRICS_OFFSET_MS,
+                        ) {
+                            haptics.play(Haptic.Select)
+                            PlayerSettings.setLyricsOffsetMs(offsetMs + CoarseStepMs)
+                        }
+                    }
                 }
 
                 Text(
@@ -259,6 +295,28 @@ private fun OffsetButton(
             text = label,
             style = MaterialTheme.typography.titleLarge,
             color = Color.White.copy(alpha = if (enabled) 0.85f else 0.25f),
+        )
+    }
+}
+
+@Composable
+private fun OffsetNudgeChip(
+    label: String,
+    enabled: Boolean,
+    onClick: () -> Unit,
+) {
+    Box(
+        modifier = Modifier
+            .clip(CircleShape)
+            .background(Color.White.copy(alpha = if (enabled) 0.10f else 0.04f))
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 6.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium),
+            color = Color.White.copy(alpha = if (enabled) 0.9f else 0.3f),
         )
     }
 }

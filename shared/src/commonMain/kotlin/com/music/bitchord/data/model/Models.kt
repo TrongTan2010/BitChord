@@ -481,6 +481,8 @@ data class ShelfItem(
      * picture the player can show. Drawn as a 16:9 card, as the web player does.
      */
     val isVideo: Boolean = false,
+    val durationText: String? = null,
+    val albumName: String? = null,
 )
 
 /**
