@@ -3568,72 +3568,75 @@ private fun BitChordApp(
                                 },
                             )
                         } else when ((destination as? AppDestination.Tab)?.index ?: selectedTab) {
-                            TAB_HOME -> HomeScreen(
-                                state = visibleHomeState,
-                                listState = homeListState,
-                                currentSong = player.song,
-                                isPlaying = player.isPlaying,
-                                title = stringResource(R.string.listen_now),
-                                signedIn = signedIn,
-                                onSignIn = { webSession = WebSessionMode.SIGN_IN },
-                                onItemClick = { item, shelfTitle ->
-                                    val song = shelfSong(item)
-                                    // Hoisted because ShelfItem lives in :shared, and
-                                    // Kotlin will not smart-cast a public nullable
-                                    // property declared in another module.
-                                    val browseId = item.browseId
-                                    when {
-                                        song != null -> playRadio(
-                                            song,
-                                            QueueSource(shelfTitle, PlaybackSourceType.HOME),
-                                        )
-                                        browseId != null -> viewModel.openDetail(
-                                            browseId = browseId,
-                                            title = item.title,
-                                            subtitle = item.subtitle,
-                                            thumbnailUrl = item.thumbnailUrl,
-                                        )
-                                    }
-                                },
-                                onItemLongPress = onShelfLongPress,
-                                onRetry = viewModel::loadHome,
-                                refreshing = MainViewModel.Feed.HOME in refreshing,
-                                onRefresh = { viewModel.refresh(MainViewModel.Feed.HOME) },
-                                pullState = homePull,
-                                contentPadding = listPadding,
-                                onLoadMore = viewModel::loadMoreHome,
-                                loadingMore = homeLoadingMore,
-                                recentlyPlayedLoading = homeRecentlyPlayedLoading && !hideRecents,
-                                topPicks = topPicks,
-                                topPicksLoading = topPicksLoading,
-                                listenerName = account?.name,
-                                // Neither shelf is drawn without its callback.
-                                onTopPickClick = openTopPick.takeUnless { hideTopPicks },
-                                onMoodClick = playMood.takeUnless { hideHomeMoods },
-                                onMoodsShowAll = { navigator.push(AppRoute.Moods) },
-                                // Nothing on Home is seen while the greeting covers it.
-                                artworkMotion = artworkMotion,
-                                replayYear = replayYearBadge,
-                                onTopPickLongPress = { pick ->
-                                    pick.browseId?.let { browseId ->
-                                        onShelfLongPress(
-                                            ShelfItem(
-                                                title = pick.title,
-                                                subtitle = pick.artistName.orEmpty(),
-                                                thumbnailUrl = pick.images.firstOrNull(),
-                                                videoId = null,
+                            TAB_HOME -> {
+                                val isYtHome = homeCatalogSource == com.music.bitchord.data.model.CatalogSource.YOUTUBE_MUSIC
+                                HomeScreen(
+                                    state = visibleHomeState,
+                                    listState = homeListState,
+                                    currentSong = player.song,
+                                    isPlaying = player.isPlaying,
+                                    title = stringResource(R.string.listen_now),
+                                    signedIn = if (isYtHome) signedIn else true,
+                                    onSignIn = if (isYtHome) ({ webSession = WebSessionMode.SIGN_IN }) else null,
+                                    onItemClick = { item, shelfTitle ->
+                                        val song = shelfSong(item)
+                                        // Hoisted because ShelfItem lives in :shared, and
+                                        // Kotlin will not smart-cast a public nullable
+                                        // property declared in another module.
+                                        val browseId = item.browseId
+                                        when {
+                                            song != null -> playRadio(
+                                                song,
+                                                QueueSource(shelfTitle, PlaybackSourceType.HOME),
+                                            )
+                                            browseId != null -> viewModel.openDetail(
                                                 browseId = browseId,
-                                            ),
+                                                title = item.title,
+                                                subtitle = item.subtitle,
+                                                thumbnailUrl = item.thumbnailUrl,
+                                            )
+                                        }
+                                    },
+                                    onItemLongPress = onShelfLongPress,
+                                    onRetry = viewModel::loadHome,
+                                    refreshing = MainViewModel.Feed.HOME in refreshing,
+                                    onRefresh = { viewModel.refresh(MainViewModel.Feed.HOME) },
+                                    pullState = homePull,
+                                    contentPadding = listPadding,
+                                    onLoadMore = if (isYtHome) viewModel::loadMoreHome else null,
+                                    loadingMore = if (isYtHome) homeLoadingMore else false,
+                                    recentlyPlayedLoading = isYtHome && homeRecentlyPlayedLoading && !hideRecents,
+                                    topPicks = if (isYtHome) topPicks else null,
+                                    topPicksLoading = isYtHome && topPicksLoading,
+                                    listenerName = account?.name,
+                                    // Neither shelf is drawn without its callback.
+                                    onTopPickClick = openTopPick.takeUnless { hideTopPicks || !isYtHome },
+                                    onMoodClick = playMood.takeUnless { hideHomeMoods || !isYtHome },
+                                    onMoodsShowAll = { navigator.push(AppRoute.Moods) },
+                                    // Nothing on Home is seen while the greeting covers it.
+                                    artworkMotion = artworkMotion,
+                                    replayYear = replayYearBadge,
+                                    onTopPickLongPress = { pick ->
+                                        pick.browseId?.let { browseId ->
+                                            onShelfLongPress(
+                                                ShelfItem(
+                                                    title = pick.title,
+                                                    subtitle = pick.artistName.orEmpty(),
+                                                    thumbnailUrl = pick.images.firstOrNull(),
+                                                    videoId = null,
+                                                    browseId = browseId,
+                                                ),
+                                            )
+                                        }
+                                    },
+                                    sourceSwitcher = {
+                                        com.music.bitchord.ui.components.SourceSwitcherChips(
+                                            selected = homeCatalogSource,
+                                            onSelect = viewModel::setHomeCatalogSource,
                                         )
-                                    }
-                                },
-                                sourceSwitcher = {
-                                    com.music.bitchord.ui.components.SourceSwitcherChips(
-                                        selected = homeCatalogSource,
-                                        onSelect = viewModel::setHomeCatalogSource,
-                                    )
-                                },
-                            )
+                                    },
+                                )
+                            }
                             TAB_EXPLORE -> selectedMoodGenre?.let { category ->
                                 MoodGenrePlaylistsScreen(
                                     title = category.title,

@@ -309,4 +309,97 @@ class MultiSourceFallbackTest {
         assertFalse(PlaybackFallback.allowsSourceFallbackToYouTube("bitchord://watch?v=abc&direct_youtube=1", SourceKind.SOUNDCLOUD))
         assertFalse(PlaybackFallback.allowsSourceFallbackToYouTube("bitchord://watch?v=abc", SourceKind.YOUTUBE))
     }
+
+    @Test
+    fun soundcloud_homeShelvesLoadsTrendingMixedSelectionsAndSystemPlaylistTracks() = runBlocking {
+        assertEquals("https://api-v2.soundcloud.com", SoundCloudApiClient.DEFAULT_API_BASE)
+        val base = baseUrl()
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val path = request.path.orEmpty()
+                return when {
+                    path.startsWith("/charts") && path.contains("kind=trending") -> MockResponse().setResponseCode(200).setBody(
+                        """
+                        {
+                          "collection": [
+                            {
+                              "track": {
+                                "id": 501,
+                                "kind": "track",
+                                "title": "Night Drive",
+                                "duration": 195000,
+                                "artwork_url": "https://i1.sndcdn.com/art-large.jpg",
+                                "user": {"username": "SynthWave"},
+                                "media": {"transcodings": [{"url": "$base/t/501", "snipped": false, "format": {"protocol": "progressive", "mime_type": "audio/mpeg"}}]}
+                              }
+                            }
+                          ]
+                        }
+                        """.trimIndent(),
+                    )
+                    path.startsWith("/mixed-selections") -> MockResponse().setResponseCode(200).setBody(
+                        """
+                        {
+                          "collection": [
+                            {
+                              "title": "Trending by genre",
+                              "items": {
+                                "collection": [
+                                  {
+                                    "kind": "system-playlist",
+                                    "id": "soundcloud:system-playlists:trending-by-genre:trap",
+                                    "title": "Trap",
+                                    "artwork_url": "https://i1.sndcdn.com/trap-large.jpg",
+                                    "user": {"username": "SoundCloud"},
+                                    "tracks": [{"id": 501}]
+                                  }
+                                ]
+                              }
+                            }
+                          ]
+                        }
+                        """.trimIndent(),
+                    )
+                    path.startsWith("/system-playlists/") -> MockResponse().setResponseCode(200).setBody(
+                        """
+                        {
+                          "tracks": [
+                            {
+                              "id": 501,
+                              "kind": "track",
+                              "title": "Night Drive",
+                              "duration": 195000,
+                              "user": {"username": "SynthWave"},
+                              "media": {"transcodings": [{"url": "$base/t/501", "snipped": false, "format": {"protocol": "progressive", "mime_type": "audio/mpeg"}}]}
+                            }
+                          ]
+                        }
+                        """.trimIndent(),
+                    )
+                    else -> MockResponse().setResponseCode(404)
+                }
+            }
+        }
+
+        val idManager = SoundCloudClientIdManager(httpClient = { client }, webUrl = "$base/web")
+        idManager.seedForTests("valid1234567890abcdef12345678901")
+        val api = SoundCloudApiClient(
+            httpClient = { client },
+            apiBase = base,
+            clientIdManager = idManager,
+            oauthTokenProvider = { null },
+        )
+
+        val shelves = api.homeShelves()
+        assertEquals(2, shelves.size)
+        assertEquals("Trending Now", shelves[0].title)
+        assertEquals("Night Drive", shelves[0].items.single().title)
+        assertEquals("Trending by genre", shelves[1].title)
+        val sysBrowseId = shelves[1].items.single().browseId
+        assertEquals("soundcloud:playlist:soundcloud:system-playlists:trending-by-genre:trap", sysBrowseId)
+
+        val tracks = api.playlistTracks(sysBrowseId!!)
+        assertEquals(1, tracks.size)
+        assertEquals("Night Drive", tracks.single().title)
+    }
 }

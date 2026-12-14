@@ -62,6 +62,9 @@ object MochyAudioLabStore {
     private val _eightD = MutableStateFlow(MochyEightDSettings())
     val eightD: StateFlow<MochyEightDSettings> = _eightD.asStateFlow()
 
+    private val _audioFx = MutableStateFlow(MochyAudioFxSettings())
+    val audioFx: StateFlow<MochyAudioFxSettings> = _audioFx.asStateFlow()
+
     // AutoEQ browser & measurement state
     private val _autoEqIndex = MutableStateFlow<AutoEqIndexState>(AutoEqIndexState.Idle)
     val autoEqIndex: StateFlow<AutoEqIndexState> = _autoEqIndex.asStateFlow()
@@ -86,6 +89,7 @@ object MochyAudioLabStore {
         _presets.value = load<List<MochyEqPreset>>(p, "presets") ?: emptyList()
         _reverb.value = load<MochyReverbSettings>(p, "reverb") ?: MochyReverbSettings()
         _eightD.value = (load<MochyEightDSettings>(p, "eight_d") ?: MochyEightDSettings()).normalized()
+        _audioFx.value = (load<MochyAudioFxSettings>(p, "audio_fx") ?: MochyAudioFxSettings()).normalized()
     }
 
     fun setEqualizerEnabled(enabled: Boolean) {
@@ -312,7 +316,7 @@ object MochyAudioLabStore {
         }
     }
 
-    // ---- Audio FX (Reverb & 8D) -------------------------------------------
+    // ---- Audio FX (Studio FX Rack, Reverb & 8D) ---------------------------
 
     fun updateReverb(transform: (MochyReverbSettings) -> MochyReverbSettings) {
         _reverb.update(transform)
@@ -322,6 +326,23 @@ object MochyAudioLabStore {
     fun updateEightD(transform: (MochyEightDSettings) -> MochyEightDSettings) {
         _eightD.update { transform(it).normalized() }
         scheduleSave()
+    }
+
+    fun updateAudioFx(transform: (MochyAudioFxSettings) -> MochyAudioFxSettings) {
+        _audioFx.update { transform(it).normalized() }
+        scheduleSave()
+    }
+
+    fun applyFxVibe(vibeId: String) {
+        val vibe = MochyFxVibes.All.firstOrNull { it.id == vibeId } ?: return
+        _audioFx.value = vibe.fx.normalized()
+        _reverb.value = vibe.reverb
+        _eightD.value = vibe.eightD.normalized()
+        scheduleSave()
+    }
+
+    fun resetAllFx() {
+        applyFxVibe("off")
     }
 
     // ---- DSP Design Builder -----------------------------------------------
@@ -408,6 +429,7 @@ object MochyAudioLabStore {
                 .putString("presets", json.encodeToString(ListSerializer(MochyEqPreset.serializer()), _presets.value))
                 .putString("reverb", json.encodeToString(MochyReverbSettings.serializer(), _reverb.value))
                 .putString("eight_d", json.encodeToString(MochyEightDSettings.serializer(), _eightD.value))
+                .putString("audio_fx", json.encodeToString(MochyAudioFxSettings.serializer(), _audioFx.value))
                 .apply()
         }
     }

@@ -186,6 +186,7 @@ fun AudioPipelineDialog(
     val eqPreset by AppSettings.equalizerPreset.collectAsStateWithLifecycle()
     val eqMode by AppSettings.equalizerMode.collectAsStateWithLifecycle()
     val mochyEq by com.music.bitchord.playback.mochy.MochyAudioLabStore.eq.collectAsStateWithLifecycle()
+    val mochyAudioFx by com.music.bitchord.playback.mochy.MochyAudioLabStore.audioFx.collectAsStateWithLifecycle()
     val mochyReverb by com.music.bitchord.playback.mochy.MochyAudioLabStore.reverb.collectAsStateWithLifecycle()
     val mochyEightD by com.music.bitchord.playback.mochy.MochyAudioLabStore.eightD.collectAsStateWithLifecycle()
     val spatialAudio by AppSettings.spatialAudio.collectAsStateWithLifecycle()
@@ -415,8 +416,13 @@ fun AudioPipelineDialog(
             } else {
                 "Flat"
             }
-            val mochyFxActive = mochyReverb.enabled || mochyEightD.enabled
-            val stereoExpandText = if (spatialAudio) "250%" else "100%"
+            val mochyFxActive = mochyAudioFx.hasAnyEnabled() || mochyReverb.enabled || mochyEightD.enabled
+            val stereoExpandText = when {
+                mochyAudioFx.monoOutput -> "Mono"
+                mochyAudioFx.stereoWidthEnabled -> "${(mochyAudioFx.stereoWidth * 100f).toInt()}%"
+                spatialAudio -> "250%"
+                else -> "100%"
+            }
             val buffersText = outputStatus.bufferSize?.let { size ->
                 val rate = outputStatus.actualSampleRateHz
                 val bytesPerSample = when (outputStatus.actualEncoding) {

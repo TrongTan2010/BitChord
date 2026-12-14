@@ -160,6 +160,203 @@ data class MochyEightDSettings(
     )
 }
 
+@Serializable
+data class MochyAudioFxSettings(
+    // Bass Boost & Sub-Bass Exciter
+    val bassBoostEnabled: Boolean = false,
+    val bassBoostDb: Float = 4.5f,
+    val bassBoostFreqHz: Float = 85f,
+    val bassPunch: Float = 0.25f,
+    // Vocal Clarity & Air
+    val vocalClarityEnabled: Boolean = false,
+    val vocalFocus: Float = 0.5f,
+    val vocalAir: Float = 0.35f,
+    // Stereo Widener / Soundstage & Mono
+    val stereoWidthEnabled: Boolean = false,
+    val stereoWidth: Float = 1.35f,
+    val bassMonoLock: Boolean = true,
+    val monoOutput: Boolean = false,
+    // Headphone Crossfeed (BS2B style)
+    val crossfeedEnabled: Boolean = false,
+    val crossfeedPreset: String = "natural",
+    val crossfeedStrength: Float = 0.5f,
+    // Tube / Analog Warmth
+    val tubeWarmthEnabled: Boolean = false,
+    val tubeDrive: Float = 0.4f,
+    val tubeMix: Float = 0.65f,
+    // Dynamic Range Compressor / Night Mode
+    val compressorEnabled: Boolean = false,
+    val compressorPreset: String = "night",
+    val compressorAmount: Float = 0.55f,
+    // Stereo Echo / Ping-Pong Delay
+    val echoEnabled: Boolean = false,
+    val echoDelayMs: Float = 260f,
+    val echoFeedback: Float = 0.32f,
+    val echoMix: Float = 0.25f,
+    val echoPingPong: Boolean = true,
+) {
+    fun hasAnyEnabled(): Boolean =
+        bassBoostEnabled ||
+            vocalClarityEnabled ||
+            stereoWidthEnabled ||
+            monoOutput ||
+            crossfeedEnabled ||
+            tubeWarmthEnabled ||
+            compressorEnabled ||
+            echoEnabled
+
+    fun activeCount(): Int {
+        var n = 0
+        if (bassBoostEnabled) n++
+        if (vocalClarityEnabled) n++
+        if (stereoWidthEnabled || monoOutput) n++
+        if (crossfeedEnabled) n++
+        if (tubeWarmthEnabled) n++
+        if (compressorEnabled) n++
+        if (echoEnabled) n++
+        return n
+    }
+
+    fun normalized(): MochyAudioFxSettings = copy(
+        bassBoostDb = bassBoostDb.coerceIn(0f, 12f),
+        bassBoostFreqHz = bassBoostFreqHz.coerceIn(40f, 150f),
+        bassPunch = bassPunch.coerceIn(0f, 1f),
+        vocalFocus = vocalFocus.coerceIn(0f, 1f),
+        vocalAir = vocalAir.coerceIn(0f, 1f),
+        stereoWidth = stereoWidth.coerceIn(0f, 2f),
+        crossfeedPreset = crossfeedPreset.takeIf { it in setOf("natural", "studio", "warm") } ?: "natural",
+        crossfeedStrength = crossfeedStrength.coerceIn(0f, 1f),
+        tubeDrive = tubeDrive.coerceIn(0f, 1f),
+        tubeMix = tubeMix.coerceIn(0f, 1f),
+        compressorPreset = compressorPreset.takeIf { it in setOf("gentle", "night", "punchy") } ?: "night",
+        compressorAmount = compressorAmount.coerceIn(0f, 1f),
+        echoDelayMs = echoDelayMs.coerceIn(60f, 600f),
+        echoFeedback = echoFeedback.coerceIn(0f, 0.75f),
+        echoMix = echoMix.coerceIn(0f, 0.8f),
+    )
+}
+
+/** One-tap Audio FX scenes configuring the full FX suite cleanly. */
+object MochyFxVibes {
+    data class Vibe(
+        val id: String,
+        val fx: MochyAudioFxSettings,
+        val reverb: MochyReverbSettings,
+        val eightD: MochyEightDSettings,
+    )
+
+    val All = listOf(
+        Vibe(
+            id = "off",
+            fx = MochyAudioFxSettings(),
+            reverb = MochyReverbSettings(enabled = false),
+            eightD = MochyEightDSettings(enabled = false),
+        ),
+        Vibe(
+            id = "club_bass",
+            fx = MochyAudioFxSettings(
+                bassBoostEnabled = true,
+                bassBoostDb = 6.5f,
+                bassBoostFreqHz = 80f,
+                bassPunch = 0.45f,
+                stereoWidthEnabled = true,
+                stereoWidth = 1.25f,
+                bassMonoLock = true,
+                compressorEnabled = true,
+                compressorPreset = "punchy",
+                compressorAmount = 0.4f,
+            ),
+            reverb = MochyReverbSettings(enabled = false),
+            eightD = MochyEightDSettings(enabled = false),
+        ),
+        Vibe(
+            id = "concert",
+            fx = MochyAudioFxSettings(
+                stereoWidthEnabled = true,
+                stereoWidth = 1.45f,
+                bassMonoLock = true,
+                vocalClarityEnabled = true,
+                vocalFocus = 0.35f,
+                vocalAir = 0.4f,
+            ),
+            reverb = MochyReverbSettings(enabled = true).withPreset(
+                MochyReverbPresets.All.first { it.id == "hall" },
+            ).copy(mix = 0.38f),
+            eightD = MochyEightDSettings(enabled = false),
+        ),
+        Vibe(
+            id = "warm_vinyl",
+            fx = MochyAudioFxSettings(
+                tubeWarmthEnabled = true,
+                tubeDrive = 0.48f,
+                tubeMix = 0.7f,
+                crossfeedEnabled = true,
+                crossfeedPreset = "warm",
+                crossfeedStrength = 0.45f,
+                bassBoostEnabled = true,
+                bassBoostDb = 2.5f,
+                bassBoostFreqHz = 95f,
+                bassPunch = 0.2f,
+            ),
+            reverb = MochyReverbSettings(enabled = true).withPreset(
+                MochyReverbPresets.All.first { it.id == "room" },
+            ).copy(mix = 0.22f),
+            eightD = MochyEightDSettings(enabled = false),
+        ),
+        Vibe(
+            id = "vocal_studio",
+            fx = MochyAudioFxSettings(
+                vocalClarityEnabled = true,
+                vocalFocus = 0.65f,
+                vocalAir = 0.5f,
+                crossfeedEnabled = true,
+                crossfeedPreset = "studio",
+                crossfeedStrength = 0.5f,
+                compressorEnabled = true,
+                compressorPreset = "gentle",
+                compressorAmount = 0.35f,
+            ),
+            reverb = MochyReverbSettings(enabled = true).withPreset(
+                MochyReverbPresets.All.first { it.id == "studio" },
+            ).copy(mix = 0.2f),
+            eightD = MochyEightDSettings(enabled = false),
+        ),
+        Vibe(
+            id = "night",
+            fx = MochyAudioFxSettings(
+                compressorEnabled = true,
+                compressorPreset = "night",
+                compressorAmount = 0.72f,
+                crossfeedEnabled = true,
+                crossfeedPreset = "natural",
+                crossfeedStrength = 0.55f,
+                tubeWarmthEnabled = true,
+                tubeDrive = 0.25f,
+                tubeMix = 0.45f,
+            ),
+            reverb = MochyReverbSettings(enabled = false),
+            eightD = MochyEightDSettings(enabled = false),
+        ),
+        Vibe(
+            id = "dream_8d",
+            fx = MochyAudioFxSettings(
+                stereoWidthEnabled = true,
+                stereoWidth = 1.5f,
+                bassMonoLock = true,
+                echoEnabled = true,
+                echoDelayMs = 310f,
+                echoFeedback = 0.28f,
+                echoMix = 0.2f,
+                echoPingPong = true,
+            ),
+            reverb = MochyReverbSettings(enabled = true).withPreset(
+                MochyReverbPresets.All.first { it.id == "dream" },
+            ).copy(mix = 0.42f),
+            eightD = MochyEightDSettings(enabled = true, rotationSpeedHz = 0.14f, depth = 0.85f),
+        ),
+    )
+}
+
 /** Built-in 10-band curves from Mochy Music. */
 object MochyEqPresets {
     const val FLAT_ID = "flat"

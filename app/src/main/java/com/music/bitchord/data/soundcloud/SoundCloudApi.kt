@@ -219,46 +219,42 @@ open class SoundCloudApiClient(
         }
 
     open suspend fun homeShelves(configId: String = SourceRegistry.builtInConfigId(SourceKind.SOUNDCLOUD)): List<HomeShelf> =
-        coroutineScope {
-            val topDeferred = async {
-                runCatching { chartShelf("Top 50 · All Music", "top", "soundcloud:genres:all-music", configId) }.getOrNull()
-            }
-            val trendingDeferred = async {
-                runCatching { chartShelf("Trending Now", "trending", "soundcloud:genres:all-music", configId) }.getOrNull()
-            }
-            val electronicDeferred = async {
-                runCatching { chartShelf("Electronic Charts", "top", "soundcloud:genres:electronic", configId) }.getOrNull()
-            }
-            val hiphopDeferred = async {
-                runCatching { chartShelf("Hip-Hop & Rap Charts", "top", "soundcloud:genres:hiphoprap", configId) }.getOrNull()
-            }
-            val hasOAuth = !oauthTokenProvider().isNullOrBlank()
-            val likedDeferred = if (hasOAuth) {
-                async { runCatching { userLikesShelf(configId) }.getOrNull() }
-            } else {
-                null
-            }
-            val playlistsDeferred = if (hasOAuth) {
-                async { runCatching { userPlaylistsShelf() }.getOrNull() }
-            } else {
-                null
-            }
+        withContext(Dispatchers.IO) {
+            coroutineScope {
+                val trendingDeferred = async {
+                    runCatching { chartShelf("Trending Now", "trending", "soundcloud:genres:all-music", configId) }.getOrNull()
+                }
+                val selectionsDeferred = async {
+                    runCatching { mixedSelectionsShelves() }.getOrDefault(emptyList())
+                }
+                val hasOAuth = !oauthTokenProvider().isNullOrBlank()
+                val likedDeferred = if (hasOAuth) {
+                    async { runCatching { userLikesShelf(configId) }.getOrNull() }
+                } else {
+                    null
+                }
+                val playlistsDeferred = if (hasOAuth) {
+                    async { runCatching { userPlaylistsShelf() }.getOrNull() }
+                } else {
+                    null
+                }
 
-            val shelves = listOfNotNull(
-                likedDeferred?.await(),
-                playlistsDeferred?.await(),
-                topDeferred.await(),
-                trendingDeferred.await(),
-                electronicDeferred.await(),
-                hiphopDeferred.await(),
-            ).filter { it.items.isNotEmpty() }
+                val seenTitles = HashSet<String>()
+                val shelves = (
+                    listOfNotNull(
+                        likedDeferred?.await(),
+                        playlistsDeferred?.await(),
+                        trendingDeferred.await(),
+                    ) + selectionsDeferred.await()
+                    ).filter { it.items.isNotEmpty() && seenTitles.add(it.title.trim().lowercase()) }
 
-            if (shelves.isEmpty()) {
-                // Probe one chart synchronously so network/API failure surfaces cleanly to UI
-                val top = chartShelf("Top 50 · All Music", "top", "soundcloud:genres:all-music", configId)
-                if (top.items.isEmpty()) emptyList() else listOf(top)
-            } else {
-                shelves
+                if (shelves.isEmpty()) {
+                    // Probe trending chart synchronously so network/API failure surfaces cleanly to UI
+                    val trending = chartShelf("Trending Now", "trending", "soundcloud:genres:all-music", configId)
+                    if (trending.items.isEmpty()) emptyList() else listOf(trending)
+                } else {
+                    shelves
+                }
             }
         }
 
@@ -267,7 +263,12 @@ open class SoundCloudApiClient(
         configId: String = SourceRegistry.builtInConfigId(SourceKind.SOUNDCLOUD),
     ): List<Song> = withContext(Dispatchers.IO) {
         val cleanId = playlistId.removePrefix(SOUNDCLOUD_PAGE_PREFIX).trim()
-        val (playlistObj, _) = apiGetJson("/playlists/$cleanId", allowOAuth = true)
+        val endpointPath = if (cleanId.startsWith("soundcloud:system-playlists:")) {
+            "/system-playlists/${URLEncoder.encode(cleanId, "UTF-8")}"
+        } else {
+            "/playlists/$cleanId"
+        }
+        val (playlistObj, activeClientId) = apiGetJson(endpointPath, allowOAuth = true)
         val rawTracks = playlistObj.arr("tracks")?.mapNotNull { it as? JsonObject }.orEmpty()
         if (rawTracks.isEmpty()) return@withContext emptyList()
 
@@ -291,7 +292,7 @@ open class SoundCloudApiClient(
                 val joined = chunk.joinToString(",")
                 runCatching {
                     val (code, body) = executeGet(
-                        url = "$apiBase/tracks?ids=$joined&client_id=${clientIdManager.getClientId().orEmpty()}",
+                        url = "$apiBase/tracks?ids=$joined&client_id=$activeClientId",
                         oauthToken = oauthTokenProvider(),
                         includeOrigin = true,
                     )
@@ -305,6 +306,45 @@ open class SoundCloudApiClient(
         }
 
         orderedIds.mapNotNull { id -> readyById[id]?.toSong(configId) }
+    }
+
+    private suspend fun mixedSelectionsShelves(): List<HomeShelf> {
+        val (root, _) = apiGetJson("/mixed-selections?limit=10", allowOAuth = true)
+        return parseMixedSelections(root)
+    }
+
+    internal fun parseMixedSelections(root: JsonObject): List<HomeShelf> {
+        val selections = root.arr("collection").orEmpty()
+        return selections.mapNotNull { entry ->
+            val sel = entry as? JsonObject ?: return@mapNotNull null
+            val title = sel.str("title")?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+            val rawItems = sel.obj("items")?.arr("collection").orEmpty()
+            val items = rawItems.mapNotNull { itemEl ->
+                val obj = itemEl as? JsonObject ?: return@mapNotNull null
+                val rawId = obj["id"]?.takeIf { it !is JsonNull }?.jsonPrimitive?.contentOrNull
+                    ?.takeIf { it.isNotBlank() }
+                    ?: obj.str("urn")?.takeIf { it.isNotBlank() }
+                    ?: return@mapNotNull null
+                val itemTitle = obj.str("title")?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+                val user = obj.obj("user")?.str("username")?.takeIf { it.isNotBlank() }
+                val count = obj.int("track_count") ?: obj.arr("tracks")?.size ?: 0
+                val art = (
+                    obj.str("artwork_url")?.takeIf { it.isNotBlank() }
+                        ?: obj.str("calculated_artwork_url")?.takeIf { it.isNotBlank() }
+                        ?: obj.arr("tracks")?.firstOrNull()?.let { first ->
+                            (first as? JsonObject)?.str("artwork_url")?.takeIf { it.isNotBlank() }
+                        }
+                    )?.replace("-large.", "-t500x500.")
+                ShelfItem(
+                    title = itemTitle,
+                    subtitle = listOfNotNull(user, "$count tracks".takeIf { count > 0 }).joinToString(" · "),
+                    thumbnailUrl = art,
+                    videoId = null,
+                    browseId = SOUNDCLOUD_PAGE_PREFIX + rawId,
+                )
+            }
+            if (items.isEmpty()) null else HomeShelf(title = title, items = items)
+        }
     }
 
     private suspend fun chartShelf(
@@ -377,7 +417,7 @@ open class SoundCloudApiClient(
         pathAndQuery: String,
         allowOAuth: Boolean = true,
         requireOAuth: Boolean = false,
-    ): Pair<JsonObject, String> {
+    ): Pair<JsonObject, String> = withContext(Dispatchers.IO) {
         var clientId = clientIdManager.getClientId(forceRefresh = false)
             ?: clientIdManager.getClientId(forceRefresh = true)
             ?: throw SoundCloudApiException(0, "Unable to acquire SoundCloud client_id")
@@ -392,7 +432,7 @@ open class SoundCloudApiClient(
         val (code, body) = executeGet(firstUrl, oauthToken = token, includeOrigin = true)
 
         if (code in 200..299) {
-            return parseObject(body, code) to clientId
+            return@withContext parseObject(body, code) to clientId
         }
 
         if (code == 401 || code == 403) {
@@ -408,7 +448,7 @@ open class SoundCloudApiClient(
             val (retryCode, retryBody) = executeGet(retryUrl, oauthToken = null, includeOrigin = true)
             if (retryCode in 200..299) {
                 if (token != null) onAuthRejected?.invoke()
-                return parseObject(retryBody, retryCode) to freshClientId
+                return@withContext parseObject(retryBody, retryCode) to freshClientId
             }
             throw SoundCloudApiException(retryCode, "SoundCloud API error $retryCode")
         }
@@ -506,7 +546,7 @@ open class SoundCloudApiClient(
     }
 
     companion object {
-        const val DEFAULT_API_BASE = "https://api-v2.sndcdn.com"
+        const val DEFAULT_API_BASE = "https://api-v2.soundcloud.com"
 
         fun SoundCloudTrack.toSong(configId: String): Song = Song(
             videoId = SourceRegistry.trackKey(configId, rawId.toString()),

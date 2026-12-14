@@ -204,4 +204,118 @@ class MochyAudioLabDspTest {
         val iemHits = MochyAutoEqRepository.search(models, "airpods")
         assertEquals(MochyHeadphoneForm.InEar, iemHits.first().form)
     }
+
+    @Test
+    fun `audio fx processor bypasses bit-exactly when off and shapes all stages cleanly`() {
+        val fx = MochyAudioFxProcessor()
+        fx.configure(sampleRate, 2)
+        fx.settings = MochyAudioFxSettings()
+        fx.flush()
+
+        val frames = 256
+        val bypass = AudioBlock(channelCount = 2, capacityFrames = frames)
+        for (i in 0 until frames * 2) bypass.samples[i] = ((i % 23) - 11) * 0.03f
+        bypass.reset(frames)
+        fx.process(bypass)
+        assertFalse("Disabled audio FX must not report shaping", fx.isShaping)
+        for (i in 0 until frames * 2) {
+            assertEquals("Sample $i must be untouched", ((i % 23) - 11) * 0.03f, bypass.samples[i], 0f)
+        }
+
+        // 1. Bass boost lifts 60 Hz signal
+        fx.settings = MochyAudioFxSettings(bassBoostEnabled = true, bassBoostDb = 6f, bassBoostFreqHz = 100f, bassPunch = 0f)
+        fx.flush()
+        val bassFrames = 4096
+        val bassBlock = AudioBlock(channelCount = 2, capacityFrames = bassFrames)
+        for (f in 0 until bassFrames) {
+            val s = (0.2f * sin(2.0 * PI * 60.0 * f / sampleRate)).toFloat()
+            bassBlock.samples[f * 2] = s
+            bassBlock.samples[f * 2 + 1] = s
+        }
+        bassBlock.reset(bassFrames)
+        fx.process(bassBlock)
+        assertTrue(fx.isShaping)
+        var bassPeak = 0f
+        for (f in 2048 until bassFrames) bassPeak = maxOf(bassPeak, abs(bassBlock.samples[f * 2]))
+        assertTrue("Bass boost must lift 60 Hz peak above 0.30 (got $bassPeak)", bassPeak > 0.30f)
+
+        // 2. Mono output collapses L/R difference to 0
+        fx.settings = MochyAudioFxSettings(monoOutput = true)
+        fx.flush()
+        val monoBlock = AudioBlock(channelCount = 2, capacityFrames = 128)
+        for (f in 0 until 128) {
+            monoBlock.samples[f * 2] = 0.8f
+            monoBlock.samples[f * 2 + 1] = -0.2f
+        }
+        monoBlock.reset(128)
+        fx.process(monoBlock)
+        for (f in 0 until 128) {
+            assertEquals(0.3f, monoBlock.samples[f * 2], 1e-5f)
+            assertEquals(0.3f, monoBlock.samples[f * 2 + 1], 1e-5f)
+        }
+
+        // 3. Crossfeed transfers low-frequency energy from L into silent R
+        fx.settings = MochyAudioFxSettings(crossfeedEnabled = true, crossfeedPreset = "natural", crossfeedStrength = 0.8f)
+        fx.flush()
+        val cfFrames = 1024
+        val cfBlock = AudioBlock(channelCount = 2, capacityFrames = cfFrames)
+        for (f in 0 until cfFrames) {
+            cfBlock.samples[f * 2] = (0.5f * sin(2.0 * PI * 200.0 * f / sampleRate)).toFloat()
+            cfBlock.samples[f * 2 + 1] = 0f
+        }
+        cfBlock.reset(cfFrames)
+        fx.process(cfBlock)
+        var rightEnergy = 0f
+        for (f in 256 until cfFrames) rightEnergy = maxOf(rightEnergy, abs(cfBlock.samples[f * 2 + 1]))
+        assertTrue("Crossfeed must feed low-end energy into opposite channel (got $rightEnergy)", rightEnergy > 0.05f)
+
+        // 4. Stereo ping-pong echo produces delayed echo tail after an impulse
+        fx.settings = MochyAudioFxSettings(
+            echoEnabled = true,
+            echoDelayMs = 80f,
+            echoFeedback = 0.5f,
+            echoMix = 0.6f,
+            echoPingPong = true,
+        )
+        fx.flush()
+        val echoFrames = (sampleRate * 0.25f).toInt()
+        val echoBlock = AudioBlock(channelCount = 2, capacityFrames = echoFrames)
+        echoBlock.samples[0] = 0.9f
+        echoBlock.samples[1] = 0.9f
+        echoBlock.reset(echoFrames)
+        fx.process(echoBlock)
+        var echoTailL = 0f
+        var echoTailR = 0f
+        for (f in (sampleRate * 0.07f).toInt() until echoFrames) {
+            echoTailL = maxOf(echoTailL, abs(echoBlock.samples[f * 2]))
+            echoTailR = maxOf(echoTailR, abs(echoBlock.samples[f * 2 + 1]))
+        }
+        assertTrue("Ping-pong echo must produce audible L tail (got $echoTailL)", echoTailL > 0.1f)
+        assertTrue("Ping-pong echo must produce audible R bounce (got $echoTailR)", echoTailR > 0.05f)
+
+        // 5. Combined tube warmth + vocal clarity + night compressor produce finite bounded samples
+        fx.settings = MochyAudioFxSettings(
+            vocalClarityEnabled = true,
+            vocalFocus = 0.7f,
+            vocalAir = 0.5f,
+            tubeWarmthEnabled = true,
+            tubeDrive = 0.6f,
+            tubeMix = 0.8f,
+            compressorEnabled = true,
+            compressorPreset = "night",
+            compressorAmount = 0.8f,
+        )
+        fx.flush()
+        val comboBlock = AudioBlock(channelCount = 2, capacityFrames = 2048)
+        for (f in 0 until 2048) {
+            val s = (0.75f * sin(2.0 * PI * 1000.0 * f / sampleRate)).toFloat()
+            comboBlock.samples[f * 2] = s
+            comboBlock.samples[f * 2 + 1] = s * 0.8f
+        }
+        comboBlock.reset(2048)
+        fx.process(comboBlock)
+        for (i in 0 until 2048 * 2) {
+            assertTrue("Sample $i must be finite", comboBlock.samples[i].isFinite())
+        }
+    }
 }

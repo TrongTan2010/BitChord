@@ -36,7 +36,7 @@ private val SOUNDCLOUD_COOKIE_URLS = listOf(
     "https://m.soundcloud.com",
     "https://soundcloud.com",
     "https://secure.soundcloud.com",
-    "https://api-v2.sndcdn.com",
+    "https://api-v2.soundcloud.com",
     "https://api-auth.soundcloud.com",
 )
 

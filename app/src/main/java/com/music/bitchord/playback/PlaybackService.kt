@@ -77,6 +77,7 @@ import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import kotlinx.coroutines.guava.future
 import com.music.bitchord.playback.audio.DspChain
+import com.music.bitchord.playback.mochy.MochyAudioFxProcessor
 import com.music.bitchord.playback.mochy.MochyAudioLabStore
 import com.music.bitchord.playback.mochy.MochyEightDProcessor
 import com.music.bitchord.playback.mochy.MochyParametricEqProcessor
@@ -681,6 +682,8 @@ class PlaybackService : MediaLibraryService() {
     private val equalizerProcessorB = EqualizerProcessor()
     private val parametricEqProcessorA = MochyParametricEqProcessor()
     private val parametricEqProcessorB = MochyParametricEqProcessor()
+    private val audioFxProcessorA = MochyAudioFxProcessor()
+    private val audioFxProcessorB = MochyAudioFxProcessor()
     private val reverbProcessorA = MochyReverbProcessor()
     private val reverbProcessorB = MochyReverbProcessor()
     private val eightDProcessorA = MochyEightDProcessor()
@@ -1925,6 +1928,7 @@ class PlaybackService : MediaLibraryService() {
             spatialAudioProcessorA,
             equalizerProcessorA,
             parametricEqProcessorA,
+            audioFxProcessorA,
             reverbProcessorA,
             eightDProcessorA,
             transitionFilterA,
@@ -1935,6 +1939,7 @@ class PlaybackService : MediaLibraryService() {
             spatialAudioProcessorB,
             equalizerProcessorB,
             parametricEqProcessorB,
+            audioFxProcessorB,
             reverbProcessorB,
             eightDProcessorB,
             transitionFilterB,
@@ -4218,13 +4223,14 @@ class PlaybackService : MediaLibraryService() {
         spatial: SpatialAudioProcessor,
         equalizer: EqualizerProcessor,
         parametricEq: MochyParametricEqProcessor,
+        audioFx: MochyAudioFxProcessor,
         reverb: MochyReverbProcessor,
         eightD: MochyEightDProcessor,
         filter: TransitionFilterProcessor,
         loudness: LoudnessProcessor,
         ownsSession: Boolean,
     ): ExoPlayer = ExoPlayer.Builder(this)
-        .setRenderersFactory(silenceSkippingRenderers(spatial, equalizer, parametricEq, reverb, eightD, filter, loudness))
+        .setRenderersFactory(silenceSkippingRenderers(spatial, equalizer, parametricEq, audioFx, reverb, eightD, filter, loudness))
         .setMediaSourceFactory(requireNotNull(mediaSourceFactory))
         .setLoadControl(farBufferingLoadControl())
         .setAudioAttributes(AUDIO_ATTRIBUTES, /* handleAudioFocus = */ ownsSession)
@@ -7633,6 +7639,7 @@ class PlaybackService : MediaLibraryService() {
         spatial: SpatialAudioProcessor,
         equalizer: EqualizerProcessor,
         parametricEq: MochyParametricEqProcessor,
+        audioFx: MochyAudioFxProcessor,
         reverb: MochyReverbProcessor,
         eightD: MochyEightDProcessor,
         transition: TransitionFilterProcessor,
@@ -7723,6 +7730,7 @@ class PlaybackService : MediaLibraryService() {
                 transition = transition,
                 loudness = loudness,
                 parametricEq = parametricEq,
+                audioFx = audioFx,
                 reverb = reverb,
                 eightD = eightD,
             )
@@ -7980,6 +7988,7 @@ class PlaybackService : MediaLibraryService() {
             spatialAudioProcessorA,
             equalizerProcessorA,
             parametricEqProcessorA,
+            audioFxProcessorA,
             reverbProcessorA,
             eightDProcessorA,
             transitionFilterA,
@@ -7990,6 +7999,7 @@ class PlaybackService : MediaLibraryService() {
             spatialAudioProcessorB,
             equalizerProcessorB,
             parametricEqProcessorB,
+            audioFxProcessorB,
             reverbProcessorB,
             eightDProcessorB,
             transitionFilterB,
@@ -8233,7 +8243,8 @@ class PlaybackService : MediaLibraryService() {
             combine(
                 MochyAudioLabStore.reverb,
                 MochyAudioLabStore.eightD,
-            ) { _, _ -> Unit }.collect { applyMochyFx() }
+                MochyAudioLabStore.audioFx,
+            ) { _, _, _ -> Unit }.collect { applyMochyFx() }
         }
     }
 
@@ -8287,6 +8298,10 @@ class PlaybackService : MediaLibraryService() {
     }
 
     private fun applyMochyFx() {
+        val fx = MochyAudioLabStore.audioFx.value
+        audioFxProcessorA.settings = fx
+        audioFxProcessorB.settings = fx
+
         val rev = MochyAudioLabStore.reverb.value
         reverbProcessorA.settings = rev
         reverbProcessorB.settings = rev

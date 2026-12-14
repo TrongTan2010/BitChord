@@ -6,11 +6,13 @@ import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.exp
+import kotlin.math.log10
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.pow
 import kotlin.math.roundToInt
 import kotlin.math.sin
+import kotlin.math.tanh
 
 /**
  * Float32 Parametric EQ + AutoEQ processor for BitChord's [com.music.bitchord.playback.audio.DspChain],
@@ -594,5 +596,515 @@ class MochyEightDProcessor : FloatAudioProcessor {
         const val TRIG_BLOCK_FRAMES = 16
         const val SMOOTHING_SECONDS = 0.01f
         const val TWO_PI = 2.0 * PI
+    }
+}
+
+/**
+ * Unified Float32 Audio FX Rack for BitChord's [com.music.bitchord.playback.audio.DspChain]:
+ *   1. Bass Boost & Sub-Bass Exciter (RBJ Low-Shelf + sub-harmonic warmth)
+ *   2. Vocal Clarity & Air (2.8 kHz presence bell + 10 kHz air shelf + Mid vocal focus)
+ *   3. Tube / Analog Warmth (asymmetric triode saturation + unity small-signal norm + DC blocker)
+ *   4. Dynamic Range Compressor / Night Mode (linked stereo soft-knee envelope compressor)
+ *   5. Stereo Soundstage / Widener & Mono Output (M/S width with 120 Hz Bass Mono Lock)
+ *   6. Headphone Crossfeed (BS2B-style micro-delayed low-pass crossfeed)
+ *   7. Stereo Echo / Ping-Pong Delay (damped feedback stereo delay)
+ *
+ * Strictly self-bypasses without touching a single sample when all effects are off so
+ * Bit-Perfect USB DAC playback remains bit-exact.
+ */
+class MochyAudioFxProcessor : FloatAudioProcessor {
+
+    @Volatile var settings: MochyAudioFxSettings = MochyAudioFxSettings()
+
+    private var sampleRate = 0
+    private var channels = 0
+
+    // Cached biquad designs to avoid recomputing trig per block
+    private var lastBassDb = Float.NaN
+    private var lastBassFreq = Float.NaN
+    private var lastVocalFocus = Float.NaN
+    private var lastVocalAir = Float.NaN
+
+    private val bassShelf = StereoBiquad()
+    private val vocalBell = StereoBiquad()
+    private val vocalAirShelf = StereoBiquad()
+
+    // Sub-bass exciter 1-pole LP state
+    private var subLpL = 0f
+    private var subLpR = 0f
+
+    // Tube warmth DC blocker state
+    private var dcPrevInL = 0f
+    private var dcPrevOutL = 0f
+    private var dcPrevInR = 0f
+    private var dcPrevOutR = 0f
+
+    // Compressor envelope state
+    private var compEnv = 0f
+
+    // Bass Mono Lock 1-pole crossover state
+    private var bassLockL = 0f
+    private var bassLockR = 0f
+
+    // Crossfeed micro-delay & LP state
+    private var cfBufL = FloatArray(1)
+    private var cfBufR = FloatArray(1)
+    private var cfIdx = 0
+    private var cfLpL = 0f
+    private var cfLpR = 0f
+
+    // Stereo / Ping-Pong Echo delay buffers & feedback LP state
+    private var echoBufL = FloatArray(1)
+    private var echoBufR = FloatArray(1)
+    private var echoIdx = 0
+    private var echoDampL = 0f
+    private var echoDampR = 0f
+
+    private var statesClean = true
+
+    var isShaping: Boolean = false
+        private set
+
+    override fun configure(sampleRate: Int, channelCount: Int) {
+        this.sampleRate = sampleRate
+        this.channels = channelCount
+        if (sampleRate > 0 && channelCount in 1..2) {
+            val cfSize = (sampleRate * 0.002f).roundToInt().coerceAtLeast(8)
+            cfBufL = FloatArray(cfSize)
+            cfBufR = FloatArray(cfSize)
+            val echoSize = (sampleRate * (MAX_ECHO_DELAY_MS / 1000f)).roundToInt().coerceAtLeast(16)
+            echoBufL = FloatArray(echoSize)
+            echoBufR = FloatArray(echoSize)
+        } else {
+            cfBufL = FloatArray(1)
+            cfBufR = FloatArray(1)
+            echoBufL = FloatArray(1)
+            echoBufR = FloatArray(1)
+        }
+        invalidateFilterCache()
+        clearStates()
+        isShaping = settings.hasAnyEnabled()
+    }
+
+    override fun process(block: AudioBlock) {
+        val frames = block.frameCount
+        if (frames <= 0 || sampleRate <= 0 || channels !in 1..2) {
+            isShaping = false
+            return
+        }
+        val params = settings
+        if (!params.hasAnyEnabled()) {
+            if (!statesClean) clearStates()
+            isShaping = false
+            return
+        }
+        isShaping = true
+        statesClean = false
+
+        val sr = sampleRate
+        val stereo = channels == 2
+        val samples = block.samples
+
+        // Sync cached RBJ biquad coefficients when parameters change
+        if (params.bassBoostEnabled &&
+            (params.bassBoostDb != lastBassDb || params.bassBoostFreqHz != lastBassFreq)
+        ) {
+            lastBassDb = params.bassBoostDb
+            lastBassFreq = params.bassBoostFreqHz
+            bassShelf.configure(
+                MochyEqBand(
+                    frequency = params.bassBoostFreqHz.toDouble(),
+                    gain = params.bassBoostDb.toDouble(),
+                    q = 0.707,
+                    filterType = MochyFilterType.LSC,
+                ),
+                sr,
+            )
+        }
+        if (params.vocalClarityEnabled &&
+            (params.vocalFocus != lastVocalFocus || params.vocalAir != lastVocalAir)
+        ) {
+            lastVocalFocus = params.vocalFocus
+            lastVocalAir = params.vocalAir
+            vocalBell.configure(
+                MochyEqBand(
+                    frequency = 2800.0,
+                    gain = (params.vocalFocus * 5.0f).toDouble(),
+                    q = 1.1,
+                    filterType = MochyFilterType.PK,
+                ),
+                sr,
+            )
+            vocalAirShelf.configure(
+                MochyEqBand(
+                    frequency = 10_000.0,
+                    gain = (params.vocalAir * 5.0f).toDouble(),
+                    q = 0.707,
+                    filterType = MochyFilterType.HSC,
+                ),
+                sr,
+            )
+        }
+
+        // Precompute per-block stage constants (zero allocations)
+        val bassOn = params.bassBoostEnabled && (params.bassBoostDb > 0.05f || params.bassPunch > 0.01f)
+        val subLpCoeff = if (bassOn && params.bassPunch > 0.01f) {
+            exp(-2.0 * PI * params.bassBoostFreqHz / sr).toFloat()
+        } else {
+            0f
+        }
+        val subPunchDrive = 1f + params.bassPunch * 3.2f
+        val subPunchBlend = params.bassPunch * 0.14f
+
+        val vocalOn = params.vocalClarityEnabled && (params.vocalFocus > 0.01f || params.vocalAir > 0.01f)
+        val vocalMidGain = 1f + params.vocalFocus * 0.14f
+        val vocalSideGain = 1f - params.vocalFocus * 0.10f
+
+        val tubeOn = params.tubeWarmthEnabled && params.tubeDrive > 0.01f && params.tubeMix > 0.01f
+        val tubeK = 1.0 + params.tubeDrive * 4.0
+        val tubeBias = params.tubeDrive * 0.22
+        val tubeTanhBias = tanh(tubeBias)
+        val tubeNorm = 1.0 / (tubeK * (1.0 - tubeTanhBias * tubeTanhBias))
+        val dcR = exp(-2.0 * PI * 10.0 / sr).toFloat()
+
+        val compOn = params.compressorEnabled && params.compressorAmount > 0.01f
+        val compAmt = params.compressorAmount
+        val compThreshDb: Float
+        val compRatio: Float
+        val compAttackCoeff: Float
+        val compReleaseCoeff: Float
+        if (compOn) {
+            val attackMs: Float
+            val releaseMs: Float
+            when (params.compressorPreset) {
+                "gentle" -> {
+                    compThreshDb = -10f - compAmt * 8f
+                    compRatio = 1.4f + compAmt * 1.4f
+                    attackMs = 15f
+                    releaseMs = 140f
+                }
+                "punchy" -> {
+                    compThreshDb = -12f - compAmt * 10f
+                    compRatio = 1.6f + compAmt * 2.4f
+                    attackMs = 25f
+                    releaseMs = 90f
+                }
+                else -> { // "night"
+                    compThreshDb = -16f - compAmt * 14f
+                    compRatio = 2.0f + compAmt * 3.5f
+                    attackMs = 8f
+                    releaseMs = 200f
+                }
+            }
+            compAttackCoeff = exp(-1.0 / (attackMs * 0.001 * sr)).toFloat()
+            compReleaseCoeff = exp(-1.0 / (releaseMs * 0.001 * sr)).toFloat()
+        } else {
+            compThreshDb = 0f
+            compRatio = 1f
+            compAttackCoeff = 0f
+            compReleaseCoeff = 0f
+        }
+        val compSlope = 1f - 1f / compRatio
+        val compMakeupDb = if (compOn) (-compThreshDb * compSlope * 0.30f).coerceIn(0f, 8f) else 0f
+
+        val monoOn = stereo && params.monoOutput
+        val widenerOn = stereo && !monoOn && params.stereoWidthEnabled && abs(params.stereoWidth - 1f) > 0.005f
+        val bassLockCoeff = if (widenerOn && params.bassMonoLock) {
+            exp(-2.0 * PI * 120.0 / sr).toFloat()
+        } else {
+            0f
+        }
+
+        val cfOn = stereo && !monoOn && params.crossfeedEnabled && params.crossfeedStrength > 0.01f
+        val cfDelayFrames: Int
+        val cfLpCoeff: Float
+        val cfFeed: Float
+        val cfDirect: Float
+        if (cfOn) {
+            val delayMs: Float
+            val cutHz: Double
+            val maxFeed: Float
+            when (params.crossfeedPreset) {
+                "studio" -> {
+                    delayMs = 0.22f
+                    cutHz = 650.0
+                    maxFeed = 0.30f
+                }
+                "warm" -> {
+                    delayMs = 0.30f
+                    cutHz = 900.0
+                    maxFeed = 0.42f
+                }
+                else -> { // "natural"
+                    delayMs = 0.26f
+                    cutHz = 700.0
+                    maxFeed = 0.36f
+                }
+            }
+            cfDelayFrames = (delayMs * 0.001f * sr).roundToInt().coerceIn(1, cfBufL.size - 1)
+            cfLpCoeff = exp(-2.0 * PI * cutHz / sr).toFloat()
+            cfFeed = params.crossfeedStrength * maxFeed
+            cfDirect = 1f / (1f + cfFeed * 0.5f)
+        } else {
+            cfDelayFrames = 1
+            cfLpCoeff = 0f
+            cfFeed = 0f
+            cfDirect = 1f
+        }
+
+        val echoOn = params.echoEnabled && params.echoMix > 0.005f
+        val echoDelayFrames = if (echoOn) {
+            (params.echoDelayMs * 0.001f * sr).roundToInt().coerceIn(1, echoBufL.size - 1)
+        } else {
+            1
+        }
+        val echoDampCoeff = if (echoOn) exp(-2.0 * PI * 4500.0 / sr).toFloat() else 0f
+
+        var idx = 0
+        for (f in 0 until frames) {
+            var l = samples[idx]
+            var r = if (stereo) samples[idx + 1] else l
+
+            // 1. Bass Boost & Sub-Bass Exciter
+            if (bassOn) {
+                if (params.bassBoostDb > 0.05f) {
+                    l = bassShelf.processL(l)
+                    if (stereo) r = bassShelf.processR(r)
+                }
+                if (params.bassPunch > 0.01f) {
+                    subLpL = (1f - subLpCoeff) * l + subLpCoeff * subLpL + ANTI_DENORMAL
+                    val excL = tanh((subLpL * subPunchDrive).toDouble()).toFloat() - subLpL
+                    l += excL * subPunchBlend
+                    if (stereo) {
+                        subLpR = (1f - subLpCoeff) * r + subLpCoeff * subLpR + ANTI_DENORMAL
+                        val excR = tanh((subLpR * subPunchDrive).toDouble()).toFloat() - subLpR
+                        r += excR * subPunchBlend
+                    }
+                }
+            }
+
+            // 2. Vocal Clarity & Air
+            if (vocalOn) {
+                if (params.vocalFocus > 0.01f) {
+                    l = vocalBell.processL(l)
+                    if (stereo) r = vocalBell.processR(r)
+                }
+                if (params.vocalAir > 0.01f) {
+                    l = vocalAirShelf.processL(l)
+                    if (stereo) r = vocalAirShelf.processR(r)
+                }
+                if (stereo && params.vocalFocus > 0.01f) {
+                    val mid = (l + r) * 0.5f
+                    val side = (l - r) * 0.5f
+                    l = mid * vocalMidGain + side * vocalSideGain
+                    r = mid * vocalMidGain - side * vocalSideGain
+                }
+            }
+
+            // 3. Tube / Analog Warmth
+            if (tubeOn) {
+                val satL = ((tanh(l.toDouble() * tubeK + tubeBias) - tubeTanhBias) * tubeNorm).toFloat()
+                val dcL = satL - dcPrevInL + dcR * dcPrevOutL + ANTI_DENORMAL
+                dcPrevInL = satL
+                dcPrevOutL = dcL
+                l += (dcL - l) * params.tubeMix
+                if (stereo) {
+                    val satR = ((tanh(r.toDouble() * tubeK + tubeBias) - tubeTanhBias) * tubeNorm).toFloat()
+                    val dcRVal = satR - dcPrevInR + dcR * dcPrevOutR + ANTI_DENORMAL
+                    dcPrevInR = satR
+                    dcPrevOutR = dcRVal
+                    r += (dcRVal - r) * params.tubeMix
+                }
+            }
+
+            // 4. Dynamic Range Compressor / Night Mode
+            if (compOn) {
+                val peak = if (stereo) max(abs(l), abs(r)) else abs(l)
+                val envCoeff = if (peak > compEnv) compAttackCoeff else compReleaseCoeff
+                compEnv = peak + envCoeff * (compEnv - peak) + ANTI_DENORMAL
+                val envDb = 20f * log10(max(compEnv, 1e-6f))
+                val over = envDb - compThreshDb
+                val grDb = when {
+                    over <= -COMP_HALF_KNEE -> 0f
+                    over >= COMP_HALF_KNEE -> over * compSlope
+                    else -> {
+                        val t = over + COMP_HALF_KNEE
+                        compSlope * t * t / (2f * COMP_KNEE_DB)
+                    }
+                }
+                val gain = 10f.pow((compMakeupDb - grDb) / 20f)
+                l *= gain
+                if (stereo) r *= gain
+            }
+
+            // 5. Stereo Soundstage / Widener & Mono Output
+            if (monoOn) {
+                val m = (l + r) * 0.5f
+                l = m
+                r = m
+            } else if (widenerOn) {
+                if (params.bassMonoLock) {
+                    bassLockL = (1f - bassLockCoeff) * l + bassLockCoeff * bassLockL + ANTI_DENORMAL
+                    bassLockR = (1f - bassLockCoeff) * r + bassLockCoeff * bassLockR + ANTI_DENORMAL
+                    val lowM = (bassLockL + bassLockR) * 0.5f
+                    val hiL = l - bassLockL
+                    val hiR = r - bassLockR
+                    val mid = (hiL + hiR) * 0.5f
+                    val side = (hiL - hiR) * 0.5f * params.stereoWidth
+                    l = lowM + mid + side
+                    r = lowM + mid - side
+                } else {
+                    val mid = (l + r) * 0.5f
+                    val side = (l - r) * 0.5f * params.stereoWidth
+                    l = mid + side
+                    r = mid - side
+                }
+            }
+
+            // 6. Headphone Crossfeed (BS2B style)
+            if (cfOn) {
+                cfBufL[cfIdx] = l
+                cfBufR[cfIdx] = r
+                var readIdx = cfIdx - cfDelayFrames
+                if (readIdx < 0) readIdx += cfBufL.size
+                cfIdx = if (cfIdx + 1 == cfBufL.size) 0 else cfIdx + 1
+
+                cfLpL = (1f - cfLpCoeff) * cfBufR[readIdx] + cfLpCoeff * cfLpL + ANTI_DENORMAL
+                cfLpR = (1f - cfLpCoeff) * cfBufL[readIdx] + cfLpCoeff * cfLpR + ANTI_DENORMAL
+                l = l * cfDirect + cfLpL * cfFeed
+                r = r * cfDirect + cfLpR * cfFeed
+            }
+
+            // 7. Stereo Echo / Ping-Pong Delay
+            if (echoOn) {
+                var readIdx = echoIdx - echoDelayFrames
+                if (readIdx < 0) readIdx += echoBufL.size
+                val delayedL = echoBufL[readIdx]
+                val delayedR = if (stereo) echoBufR[readIdx] else delayedL
+                echoDampL = (1f - echoDampCoeff) * delayedL + echoDampCoeff * echoDampL + ANTI_DENORMAL
+                echoDampR = (1f - echoDampCoeff) * delayedR + echoDampCoeff * echoDampR + ANTI_DENORMAL
+
+                if (stereo && params.echoPingPong) {
+                    val monoSend = (l + r) * 0.5f
+                    echoBufL[echoIdx] = monoSend + echoDampR * params.echoFeedback
+                    echoBufR[echoIdx] = echoDampL * params.echoFeedback
+                } else {
+                    echoBufL[echoIdx] = l + echoDampL * params.echoFeedback
+                    if (stereo) echoBufR[echoIdx] = r + echoDampR * params.echoFeedback
+                }
+                echoIdx = if (echoIdx + 1 == echoBufL.size) 0 else echoIdx + 1
+
+                l += delayedL * params.echoMix
+                if (stereo) r += delayedR * params.echoMix
+            }
+
+            samples[idx] = l
+            if (stereo) {
+                samples[idx + 1] = r
+                idx += 2
+            } else {
+                idx++
+            }
+        }
+    }
+
+    override fun flush() {
+        clearStates()
+        isShaping = settings.hasAnyEnabled()
+    }
+
+    override fun reset() {
+        clearStates()
+        invalidateFilterCache()
+        sampleRate = 0
+        channels = 0
+        isShaping = false
+    }
+
+    private fun invalidateFilterCache() {
+        lastBassDb = Float.NaN
+        lastBassFreq = Float.NaN
+        lastVocalFocus = Float.NaN
+        lastVocalAir = Float.NaN
+    }
+
+    private fun clearStates() {
+        bassShelf.reset()
+        vocalBell.reset()
+        vocalAirShelf.reset()
+        subLpL = 0f
+        subLpR = 0f
+        dcPrevInL = 0f
+        dcPrevOutL = 0f
+        dcPrevInR = 0f
+        dcPrevOutR = 0f
+        compEnv = 0f
+        bassLockL = 0f
+        bassLockR = 0f
+        cfBufL.fill(0f)
+        cfBufR.fill(0f)
+        cfIdx = 0
+        cfLpL = 0f
+        cfLpR = 0f
+        echoBufL.fill(0f)
+        echoBufR.fill(0f)
+        echoIdx = 0
+        echoDampL = 0f
+        echoDampR = 0f
+        statesClean = true
+    }
+
+    private class StereoBiquad {
+        private val coeffs = DoubleArray(MochyBiquad.STRIDE)
+        private var x1L = 0.0
+        private var x2L = 0.0
+        private var y1L = 0.0
+        private var y2L = 0.0
+        private var x1R = 0.0
+        private var x2R = 0.0
+        private var y1R = 0.0
+        private var y2R = 0.0
+
+        fun configure(band: MochyEqBand, sampleRate: Int) {
+            MochyBiquad.coefficients(band, sampleRate, coeffs, 0)
+        }
+
+        fun processL(input: Float): Float {
+            val x = input.toDouble()
+            val y = coeffs[0] * x + coeffs[1] * x1L + coeffs[2] * x2L - coeffs[3] * y1L - coeffs[4] * y2L
+            x2L = x1L
+            x1L = x
+            y2L = y1L
+            y1L = if (abs(y) < 1e-18) 0.0 else y
+            return y.toFloat()
+        }
+
+        fun processR(input: Float): Float {
+            val x = input.toDouble()
+            val y = coeffs[0] * x + coeffs[1] * x1R + coeffs[2] * x2R - coeffs[3] * y1R - coeffs[4] * y2R
+            x2R = x1R
+            x1R = x
+            y2R = y1R
+            y1R = if (abs(y) < 1e-18) 0.0 else y
+            return y.toFloat()
+        }
+
+        fun reset() {
+            x1L = 0.0
+            x2L = 0.0
+            y1L = 0.0
+            y2L = 0.0
+            x1R = 0.0
+            x2R = 0.0
+            y1R = 0.0
+            y2R = 0.0
+        }
+    }
+
+    private companion object {
+        const val MAX_ECHO_DELAY_MS = 650f
+        const val COMP_KNEE_DB = 6f
+        const val COMP_HALF_KNEE = COMP_KNEE_DB * 0.5f
+        const val ANTI_DENORMAL = 1e-18f
     }
 }

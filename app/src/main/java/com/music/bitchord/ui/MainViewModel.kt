@@ -3186,6 +3186,56 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    private fun openSpotifyAlbumPage(
+        browseId: String,
+        title: String,
+        subtitle: String,
+        thumbnailUrl: String?,
+    ) {
+        val configId = SourceRegistry.builtInConfigId(SourceKind.SPOTIFY)
+        _detailStack.value += DetailPage(
+            browseId = browseId,
+            title = title,
+            subtitle = subtitle,
+            thumbnailUrl = thumbnailUrl,
+            songs = UiState.Loading,
+            type = BrowseType.ALBUM,
+        )
+        viewModelScope.launch {
+            val state = runCatching {
+                com.music.bitchord.data.spotify.SpotifyLibrary.albumTracks(browseId).map { track ->
+                    val sec = track.durationMs / 1000
+                    val durationText = if (sec > 0) {
+                        String.format(Locale.US, "%d:%02d", sec / 60, sec % 60)
+                    } else {
+                        null
+                    }
+                    Song(
+                        videoId = SourceRegistry.trackKey(configId, track.id),
+                        title = track.title,
+                        artist = track.artist,
+                        thumbnailUrl = track.imageUrl ?: thumbnailUrl,
+                        durationText = durationText,
+                        albumName = track.album ?: title,
+                    )
+                }
+            }.fold(
+                onSuccess = { tracks ->
+                    if (tracks.isEmpty()) UiState.Error(text(R.string.no_tracks_here))
+                    else UiState.Success(tracks)
+                },
+                onFailure = { failure -> UiState.Error(failure.friendly()) },
+            )
+            _detailStack.value = _detailStack.value.map { page ->
+                if (page.browseId == browseId && page.songs is UiState.Loading) {
+                    page.copy(songs = state)
+                } else {
+                    page
+                }
+            }
+        }
+    }
+
     fun openDetail(
         browseId: String,
         title: String,
@@ -3204,6 +3254,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         ) return
         if (browseId.startsWith(SPOTIFY_PAGE_PREFIX)) {
             openSpotifyPage(browseId, title, subtitle, thumbnailUrl)
+            return
+        }
+        if (browseId.startsWith(com.music.bitchord.data.spotify.SPOTIFY_ALBUM_PREFIX)) {
+            openSpotifyAlbumPage(browseId, title, subtitle, thumbnailUrl)
             return
         }
         if (browseId.startsWith(com.music.bitchord.data.spotify.SPOTIFY_ARTIST_PREFIX)) {
@@ -4231,6 +4285,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private fun Throwable.friendly(): String = when {
         message?.contains("resolve host", true) == true ||
             message?.contains("Unable to resolve", true) == true -> text(R.string.no_internet_connection)
+        this is com.music.bitchord.data.spotify.SpotifyApiException ||
+            this is com.music.bitchord.data.soundcloud.SoundCloudApiException ->
+            message ?: text(R.string.something_went_wrong)
         message?.contains("401") == true || message?.contains("403") == true ->
             text(R.string.youtube_request_rejected)
         else -> message ?: text(R.string.something_went_wrong)

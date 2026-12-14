@@ -113,6 +113,7 @@ fun EqualizerScreen(
 
     val mochyEq by MochyAudioLabStore.eq.collectAsStateWithLifecycle()
     val customPresets by MochyAudioLabStore.presets.collectAsStateWithLifecycle()
+    val audioFx by MochyAudioLabStore.audioFx.collectAsStateWithLifecycle()
     val reverb by MochyAudioLabStore.reverb.collectAsStateWithLifecycle()
     val eightD by MochyAudioLabStore.eightD.collectAsStateWithLifecycle()
 
@@ -275,6 +276,7 @@ fun EqualizerScreen(
 
                         else -> {
                             MochyAudioFxSection(
+                                audioFx = audioFx,
                                 reverb = reverb,
                                 eightD = eightD,
                                 spatialAudio = spatialAudio,
