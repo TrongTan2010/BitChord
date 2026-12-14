@@ -486,4 +486,54 @@ class MultiSourceFallbackTest {
         assertEquals(0, webScrapeCount)
         assertEquals(1, rejectedCount)
     }
+
+    @Test
+    fun soundcloud_relatedTracksPopulatesUpNextQueueCandidates() = runBlocking {
+        val base = baseUrl()
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val path = request.path.orEmpty()
+                return when {
+                    path.startsWith("/tracks/308/related") -> MockResponse().setResponseCode(200).setBody(
+                        """
+                        {
+                          "collection": [
+                            {
+                              "id": 901,
+                              "kind": "track",
+                              "title": "Related Mix 1",
+                              "duration": 200000,
+                              "user": {"username": "DJ One"},
+                              "media": {"transcodings": [{"url": "$base/t/901", "snipped": false, "format": {"protocol": "hls", "mime_type": "audio/mp4"}}]}
+                            },
+                            {
+                              "id": 902,
+                              "kind": "track",
+                              "title": "Related Mix 2",
+                              "duration": 180000,
+                              "user": {"username": "DJ Two"},
+                              "media": {"transcodings": [{"url": "$base/t/902", "snipped": false, "format": {"protocol": "hls", "mime_type": "audio/mp4"}}]}
+                            }
+                          ]
+                        }
+                        """.trimIndent(),
+                    )
+                    else -> MockResponse().setResponseCode(404)
+                }
+            }
+        }
+        val idManager = SoundCloudClientIdManager(httpClient = { client }, webUrl = "$base/web")
+        idManager.seedForTests("valid1234567890abcdef12345678901")
+        val api = SoundCloudApiClient(
+            httpClient = { client },
+            apiBase = base,
+            clientIdManager = idManager,
+            oauthTokenProvider = { null },
+        )
+        val related = api.relatedTracks("308", configId = "sc-1", limit = 10)
+        assertEquals(2, related.size)
+        assertEquals("src:sc-1::901", related[0].videoId)
+        assertEquals("Related Mix 1", related[0].title)
+        assertEquals("DJ One", related[0].artist)
+    }
 }

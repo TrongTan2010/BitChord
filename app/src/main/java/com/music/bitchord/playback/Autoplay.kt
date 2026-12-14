@@ -6,6 +6,8 @@ import com.music.bitchord.data.model.SearchFilter
 import com.music.bitchord.data.model.SearchResult
 import com.music.bitchord.data.model.QueueTier
 import com.music.bitchord.data.model.Song
+import com.music.bitchord.data.soundcloud.SoundCloudApi
+import com.music.bitchord.data.sources.SourceKind
 import com.music.bitchord.data.sources.SourceRegistry
 import com.music.bitchord.data.sources.TrackMatcher
 import com.music.bitchord.playback.QueueCoordinator.asQueueEntry
@@ -76,19 +78,39 @@ fun autoplayQueueNeedsRefresh(
     currentIndex == itemCount - 1
 
 /**
- * Finds the YouTube id that should seed AutoPlay for a song. Module tracks do not
- * carry YouTube ids, so they are matched on YouTube before the radio request.
+ * Finds the YouTube id that should seed AutoPlay for a song. Module / Spotify / SoundCloud
+ * tracks do not carry YouTube ids, so they are matched on YouTube before the radio request.
+ *
+ * Unlike strict stream substitution, seeding an Up Next radio station benefits from a close
+ * match even on remixes, edits, or differently-credited uploads — so we walk every query on
+ * Songs, try Videos, and fall back to the top search hit rather than leaving the queue empty.
  */
 suspend fun youtubeSeedFor(song: Song): String? {
     if (SourceRegistry.parseTrackKey(song.videoId) == null) return song.videoId
     val target = TrackMatcher.targetOf(song)
-    val query = TrackMatcher.queries(target).firstOrNull() ?: return null
-    return YtMusicRepository.search(query, SearchFilter.SONGS)
+    val queries = TrackMatcher.queries(target).ifEmpty {
+        listOfNotNull(
+            listOf(song.title, song.artist).filter { it.isNotBlank() }.joinToString(" ").takeIf { it.isNotBlank() },
+        )
+    }
+    var firstSongFallback: String? = null
+    for (query in queries) {
+        val songs = YtMusicRepository.search(query, SearchFilter.SONGS)
+            .getOrNull()
+            ?.filterIsInstance<SearchResult.Track>()
+            ?.map { it.song }
+            .orEmpty()
+        if (firstSongFallback == null) firstSongFallback = songs.firstOrNull()?.videoId
+        TrackMatcher.best(songs, target)?.videoId?.let { return it }
+    }
+    val primaryQuery = queries.firstOrNull() ?: return firstSongFallback
+    val videos = YtMusicRepository.search(primaryQuery, SearchFilter.VIDEOS)
         .getOrNull()
         ?.filterIsInstance<SearchResult.Track>()
         ?.map { it.song }
-        ?.let { TrackMatcher.best(it, target) }
-        ?.videoId
+        .orEmpty()
+    TrackMatcher.best(videos, target)?.videoId?.let { return it }
+    return firstSongFallback ?: videos.firstOrNull()?.videoId
 }
 
 /**
@@ -101,11 +123,61 @@ suspend fun loadAutoplayTracks(
     seedSong: Song,
     limit: Int = MAX_QUEUED_AUTOPLAY,
 ): Result<List<Song>> {
+    // SoundCloud has a native related-tracks endpoint; prefer it so SoundCloud listening
+    // flows naturally into related SoundCloud tracks and mixes, falling back to YT radio.
+    val parsedSource = SourceRegistry.parseTrackKey(seedSong.videoId)
+    if (parsedSource != null) {
+        val (configId, rawTrackId) = parsedSource
+        val sourceKind = SourceRegistry.config(configId)?.kind
+        val isSoundCloud = sourceKind == SourceKind.SOUNDCLOUD ||
+            configId.contains("soundcloud", ignoreCase = true)
+        if (isSoundCloud) {
+            val scRelated = runCatching {
+                SoundCloudApi.relatedTracks(
+                    rawId = rawTrackId,
+                    configId = configId,
+                    limit = limit.coerceAtLeast(15),
+                )
+            }.getOrNull().orEmpty()
+            val scExtra = QueueBuilder.extend(existing, scRelated, limit, preferVideos = false)
+            if (scExtra.isNotEmpty()) {
+                return Result.success(scExtra.map {
+                    it.copy(
+                        radioName = seedSong.radioName,
+                        playbackSource = seedSong.playbackSource,
+                        playbackSourceType = seedSong.playbackSourceType,
+                        playbackSourceId = seedSong.playbackSourceId,
+                    ).asQueueEntry(QueueTier.AUTOPLAY)
+                })
+            }
+        }
+    }
+
     val seed = youtubeSeedFor(seedSong) ?: return Result.success(emptyList())
     // A music video plays on with music videos, as YouTube Music does — unless
     // they would only be converted again, when the station's songs are the answer.
     val videos = seedSong.isVideo && seed == seedSong.videoId && !MusicOnlyPlayback.isActive()
-    val related = YtMusicRepository.radio(seed, preferVideo = videos).getOrElse { return Result.failure(it) }
+    val related = YtMusicRepository.radio(seed, preferVideo = videos)
+        .getOrElse { failure ->
+            if (parsedSource == null) return Result.failure(failure)
+            emptyList()
+        }
+        .ifEmpty {
+            // Some video-seeded tracks (e.g. remixes or Douyin uploads matched from Spotify)
+            // have no YouTube Music radio mix; fall back to related Songs search results so
+            // AutoPlay still populates Up Next instead of stopping at one track.
+            if (parsedSource != null) {
+                val query = TrackMatcher.queries(TrackMatcher.targetOf(seedSong)).firstOrNull()
+                    ?: seedSong.title
+                YtMusicRepository.search(query, SearchFilter.SONGS)
+                    .getOrNull()
+                    ?.filterIsInstance<SearchResult.Track>()
+                    ?.map { it.song }
+                    .orEmpty()
+            } else {
+                emptyList()
+            }
+        }
     val extra = QueueBuilder.extend(existing, related, limit, preferVideos = videos)
     if (extra.isEmpty()) return Result.success(emptyList())
 

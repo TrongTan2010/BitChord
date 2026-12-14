@@ -894,8 +894,10 @@ object StreamResolver {
                     response.code in REFUSAL_CODES -> Probe.REFUSED
                     response.code !in 200..299 && response.code != 416 -> Probe.UNREACHABLE
                     // A refusal dressed as a success: an error page, or the
-                    // consent/captcha interstitial, rather than audio.
-                    contentType?.startsWith("audio/") != true -> Probe.REFUSED
+                    // consent/captcha interstitial, rather than audio (or muxed
+                    // progressive MP4 from InnerTubeX's IOS_PRODUCER fallback).
+                    contentType?.startsWith("audio/") != true &&
+                        contentType?.startsWith("video/") != true -> Probe.REFUSED
                     // Headers can arrive long before a body that never does —
                     // exactly the shaping this whole path exists to sidestep.
                     // Insisting on the bytes is the point: a trickle that

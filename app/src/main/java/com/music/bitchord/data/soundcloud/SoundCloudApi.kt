@@ -120,6 +120,23 @@ open class SoundCloudApiClient(
             parseTrack(root)
         }
 
+    open suspend fun relatedTracks(
+        rawId: String,
+        configId: String = SourceRegistry.builtInConfigId(SourceKind.SOUNDCLOUD),
+        limit: Int = 15,
+    ): List<Song> = withContext(Dispatchers.IO) {
+        val cleanId = rawId.trim()
+        if (cleanId.isEmpty()) return@withContext emptyList()
+        val safeLimit = limit.coerceIn(1, 30)
+        val (root, _) = apiGetJson("/tracks/$cleanId/related?limit=$safeLimit", allowOAuth = true)
+        val collection = root.arr("collection") ?: return@withContext emptyList()
+        val parsed = collection.mapNotNull { element ->
+            (element as? JsonObject)?.let(::parseTrack)
+        }
+        val usable = parsed.filter { !it.isPreviewOnly }.ifEmpty { parsed }
+        with(Companion) { usable.map { it.toSong(configId) } }
+    }
+
     open suspend fun resolveStream(rawId: String): SoundCloudStream? =
         withContext(Dispatchers.IO) {
             val cleanId = rawId.trim()
