@@ -133,14 +133,33 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val _signedIn = SignedIn.state(app)
     val signedIn: StateFlow<Boolean> = _signedIn.asStateFlow()
 
+    private data class CachedHomeFeed(
+        val identity: String?,
+        val shelves: List<HomeShelf>,
+        val continuation: String?,
+        val cachedAtMs: Long,
+    )
+
+    private val homeFeedCache = HashMap<CatalogSource, CachedHomeFeed>()
+
     /** Active online catalog source on Home tab; defaults to YouTube Music (#1). */
     private val _homeCatalogSource = MutableStateFlow(CatalogSource.YOUTUBE_MUSIC)
     val homeCatalogSource: StateFlow<CatalogSource> = _homeCatalogSource.asStateFlow()
 
     fun setHomeCatalogSource(source: CatalogSource) {
-        if (_homeCatalogSource.value == source) return
+        val previous = _homeCatalogSource.value
+        if (previous == source) return
+        val currentShelves = (_home.value as? UiState.Success)?.data
+        if (!currentShelves.isNullOrEmpty()) {
+            homeFeedCache[previous] = CachedHomeFeed(
+                identity = listenerKey(),
+                shelves = currentShelves,
+                continuation = if (previous == CatalogSource.YOUTUBE_MUSIC) homeContinuation else null,
+                cachedAtMs = System.currentTimeMillis(),
+            )
+        }
         _homeCatalogSource.value = source
-        loadHome()
+        loadHomeInternal(forceRefresh = false)
     }
 
     private val _home = MutableStateFlow<UiState<List<HomeShelf>>>(UiState.Loading)
@@ -1874,31 +1893,66 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         navigator.onDetailStackShrunk(0)
     }
 
-    fun loadHome() {
+    fun loadHome() = loadHomeInternal(forceRefresh = true)
+
+    private fun loadHomeInternal(forceRefresh: Boolean) {
         val identity = listenerKey()
         val generation = homeLoadGeneration.incrementAndGet()
         val catalogSource = _homeCatalogSource.value
+        if (forceRefresh) {
+            homeFeedCache.remove(catalogSource)
+        } else {
+            val cached = homeFeedCache[catalogSource]
+            val now = System.currentTimeMillis()
+            if (cached != null &&
+                cached.identity == identity &&
+                cached.shelves.isNotEmpty() &&
+                now - cached.cachedAtMs < HOME_CACHE_TTL_MS
+            ) {
+                homeContinuation = cached.continuation
+                homeSeenTitles.clear()
+                homeSeenTitles.addAll(cached.shelves.map { it.title.lowercase(Locale.ROOT) })
+                _homeLoadingMore.value = false
+                _homeRecentlyPlayedLoading.value = false
+                _homePendingShelves.value = 0
+                if (catalogSource != CatalogSource.YOUTUBE_MUSIC) {
+                    _topPicks.value = null
+                } else if (_topPicks.value == null) {
+                    loadTopPicks(identity, rebuild = false)
+                }
+                _home.value = UiState.Success(cached.shelves)
+                return
+            }
+        }
         _home.value = UiState.Loading
         homeContinuation = null
         homeSeenTitles.clear()
         _homeLoadingMore.value = false
         if (catalogSource != CatalogSource.YOUTUBE_MUSIC) {
             _homeRecentlyPlayedLoading.value = false
-            _homePendingShelves.value = 0
+            _homePendingShelves.value = 1
             _topPicks.value = null
             viewModelScope.launch {
+                val onProgress: (List<HomeShelf>) -> Unit = { incoming ->
+                    viewModelScope.launch {
+                        if (isCurrentHomeLoad(identity, generation) && _homeCatalogSource.value == catalogSource) {
+                            publishHomeShelves(incoming)
+                        }
+                    }
+                }
                 val result = runCatching {
                     when (catalogSource) {
                         CatalogSource.SOUNDCLOUD ->
-                            com.music.bitchord.data.soundcloud.SoundCloudApi.homeShelves()
+                            com.music.bitchord.data.soundcloud.SoundCloudApi.homeShelves(onShelves = onProgress)
                         CatalogSource.SPOTIFY -> {
                             if (AppSettings.spotifySpdcToken.value.isBlank()) {
                                 throw IllegalStateException(text(R.string.spotify_search_sign_in))
                             }
                             val configId = SourceRegistry.builtInConfigId(SourceKind.SPOTIFY)
-                            com.music.bitchord.data.spotify.SpotifyLibrary.homeShelves { trackId ->
-                                SourceRegistry.trackKey(configId, trackId)
-                            }
+                            com.music.bitchord.data.spotify.SpotifyLibrary.homeShelves(
+                                trackKeyFactory = { trackId -> SourceRegistry.trackKey(configId, trackId) },
+                                onShelves = onProgress,
+                            )
                         }
                         CatalogSource.YOUTUBE_MUSIC -> emptyList()
                     }
@@ -1906,16 +1960,28 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 if (!isCurrentHomeLoad(identity, generation) || _homeCatalogSource.value != catalogSource) {
                     return@launch
                 }
+                _homePendingShelves.value = 0
                 _home.value = result.fold(
                     onSuccess = { shelves ->
                         if (shelves.isEmpty()) {
                             UiState.Error(text(R.string.no_results))
                         } else {
+                            homeSeenTitles.clear()
                             homeSeenTitles.addAll(shelves.map { it.title.lowercase(Locale.ROOT) })
+                            homeFeedCache[catalogSource] = CachedHomeFeed(
+                                identity = identity,
+                                shelves = shelves,
+                                continuation = null,
+                                cachedAtMs = System.currentTimeMillis(),
+                            )
                             UiState.Success(shelves)
                         }
                     },
-                    onFailure = { failure -> UiState.Error(failure.friendly()) },
+                    onFailure = { failure ->
+                        val existing = (_home.value as? UiState.Success)?.data
+                        if (!existing.isNullOrEmpty()) UiState.Success(existing)
+                        else UiState.Error(failure.friendly())
+                    },
                 )
             }
             return
@@ -2074,25 +2140,44 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun publishHomeShelves(shelves: List<HomeShelf>, prepend: Boolean = false) {
         val existing = (_home.value as? UiState.Success)?.data.orEmpty()
+        val source = _homeCatalogSource.value
         if (prepend) {
             // YouTube's core home can also contain a stale "Recently played"
             // shelf. The dedicated history endpoint wins and replaces it.
             val replacing = shelves.map { it.title.lowercase(Locale.ROOT) }.toSet()
             homeSeenTitles.addAll(replacing)
-            _home.value = UiState.Success(shelves + existing.filterNot {
+            val updated = shelves + existing.filterNot {
                 it.title.lowercase(Locale.ROOT) in replacing
-            })
+            }
+            _home.value = UiState.Success(updated)
+            homeFeedCache[source] = CachedHomeFeed(
+                identity = listenerKey(),
+                shelves = updated,
+                continuation = if (source == CatalogSource.YOUTUBE_MUSIC) homeContinuation else null,
+                cachedAtMs = System.currentTimeMillis(),
+            )
             return
         }
         val added = shelves.withoutRepeatsOf(existing)
             .filter { homeSeenTitles.add(it.title.lowercase(Locale.ROOT)) }
-        if (added.isNotEmpty()) _home.value = UiState.Success(existing + added)
+        if (added.isNotEmpty()) {
+            val updated = existing + added
+            _home.value = UiState.Success(updated)
+            homeFeedCache[source] = CachedHomeFeed(
+                identity = listenerKey(),
+                shelves = updated,
+                continuation = if (source == CatalogSource.YOUTUBE_MUSIC) homeContinuation else null,
+                cachedAtMs = System.currentTimeMillis(),
+            )
+        }
     }
 
     /** Refreshes the core feed without blanking the current Play page first. */
     private suspend fun refreshHome(identity: String?) = coroutineScope {
-        if (_homeCatalogSource.value != CatalogSource.YOUTUBE_MUSIC) {
-            loadHome()
+        val source = _homeCatalogSource.value
+        homeFeedCache.remove(source)
+        if (source != CatalogSource.YOUTUBE_MUSIC) {
+            loadHomeInternal(forceRefresh = true)
             return@coroutineScope
         }
         val recent = if (_signedIn.value) async { YtMusicRepository.homeRecentlyPlayed() } else null
@@ -4279,6 +4364,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         _playlistOwned.value = emptyMap()
         ownershipInFlight.clear()
         _songMenu.value = null
+        homeFeedCache.clear()
         loadHome()
     }
 
@@ -4295,6 +4381,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun text(id: Int): String = getApplication<Application>().getString(id)
 }
+
+private const val HOME_CACHE_TTL_MS = 5L * 60L * 1000L
 
 /** Waits before each retry of a page's fill-in, as the service's own loader waits. */
 private val FILL_IN_RETRIES_MS = longArrayOf(2_000L, 5_000L, 15_000L)

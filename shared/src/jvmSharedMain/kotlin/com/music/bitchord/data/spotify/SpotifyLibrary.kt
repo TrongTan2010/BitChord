@@ -5,6 +5,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
@@ -246,7 +247,10 @@ object SpotifyLibrary {
 
     suspend fun homeShelves(
         trackKeyFactory: (String) -> String,
+        onShelves: ((List<com.music.bitchord.data.model.HomeShelf>) -> Unit)? = null,
     ): List<com.music.bitchord.data.model.HomeShelf> = withContext(Dispatchers.IO) {
+        // Mint/read auth headers once before fanning out so every parallel call reuses them immediately.
+        authHeaders()
         coroutineScope {
             val homeFeedDeferred = async {
                 runCatching {
@@ -263,43 +267,142 @@ object SpotifyLibrary {
                         val root = gql("home", HOME, variables, headers)
                         parseHomeFeedShelves(root, trackKeyFactory)
                     }
+                }.also { res ->
+                    val list = res.getOrDefault(emptyList())
+                    if (list.isNotEmpty()) onShelves?.invoke(list)
                 }
             }
             val recentDeferred = async {
                 runCatching {
-                    withAuthRetry { headers ->
-                        val root = restGet("$restEndpoint/me/player/recently-played?limit=20", headers)
-                        parseRecentlyPlayedTracks(root)
+                    withTimeoutOrNull(4_000L) {
+                        withAuthRetry { headers ->
+                            val root = restGet("$restEndpoint/me/player/recently-played?limit=20", headers)
+                            parseRecentlyPlayedTracks(root)
+                        }
+                    }.orEmpty()
+                }.also { res ->
+                    val tracks = res.getOrDefault(emptyList())
+                    if (tracks.isNotEmpty()) {
+                        onShelves?.invoke(
+                            listOf(
+                                com.music.bitchord.data.model.HomeShelf(
+                                    title = "Recently Played on Spotify",
+                                    items = tracks.map { track -> track.toShelfItem(trackKeyFactory) },
+                                ),
+                            ),
+                        )
                     }
                 }
             }
             val likedDeferred = async {
                 runCatching {
-                    withAuthRetry { headers -> likedPage(headers, 0).first.take(25) }
+                    withTimeoutOrNull(5_000L) {
+                        withAuthRetry { headers -> likedPage(headers, 0).first.take(25) }
+                    }.orEmpty()
+                }.also { res ->
+                    val tracks = res.getOrDefault(emptyList())
+                    if (tracks.isNotEmpty()) {
+                        onShelves?.invoke(
+                            listOf(
+                                com.music.bitchord.data.model.HomeShelf(
+                                    title = "Liked Songs on Spotify",
+                                    items = tracks.map { track -> track.toShelfItem(trackKeyFactory) },
+                                ),
+                            ),
+                        )
+                    }
                 }
             }
             val topTracksDeferred = async {
                 runCatching {
-                    withAuthRetry { headers ->
-                        val root = restGet("$restEndpoint/me/top/tracks?limit=20&time_range=short_term", headers)
-                        root.arr("items").orEmpty().mapNotNull { entry ->
-                            parseRestTrack(runCatching { entry.jsonObject }.getOrNull() ?: return@mapNotNull null)
+                    withTimeoutOrNull(4_000L) {
+                        withAuthRetry { headers ->
+                            val root = restGet("$restEndpoint/me/top/tracks?limit=20&time_range=short_term", headers)
+                            root.arr("items").orEmpty().mapNotNull { entry ->
+                                parseRestTrack(runCatching { entry.jsonObject }.getOrNull() ?: return@mapNotNull null)
+                            }
                         }
+                    }.orEmpty()
+                }.also { res ->
+                    val tracks = res.getOrDefault(emptyList())
+                    if (tracks.isNotEmpty()) {
+                        onShelves?.invoke(
+                            listOf(
+                                com.music.bitchord.data.model.HomeShelf(
+                                    title = "Your Top Tracks on Spotify",
+                                    items = tracks.map { track -> track.toShelfItem(trackKeyFactory) },
+                                ),
+                            ),
+                        )
                     }
                 }
             }
             val savedAlbumsDeferred = async {
                 runCatching {
-                    withAuthRetry { headers -> savedAlbumsPage(headers) }
+                    withTimeoutOrNull(5_000L) {
+                        withAuthRetry { headers -> savedAlbumsPage(headers) }
+                    }.orEmpty()
+                }.also { res ->
+                    val items = res.getOrDefault(emptyList())
+                    if (items.isNotEmpty()) {
+                        onShelves?.invoke(
+                            listOf(
+                                com.music.bitchord.data.model.HomeShelf(
+                                    title = "Saved Albums on Spotify",
+                                    items = items,
+                                ),
+                            ),
+                        )
+                    }
                 }
             }
             val followedArtistsDeferred = async {
                 runCatching {
-                    withAuthRetry { headers -> followedArtistsPage(headers) }
+                    withTimeoutOrNull(5_000L) {
+                        withAuthRetry { headers -> followedArtistsPage(headers) }
+                    }.orEmpty()
+                }.also { res ->
+                    val items = res.getOrDefault(emptyList())
+                    if (items.isNotEmpty()) {
+                        onShelves?.invoke(
+                            listOf(
+                                com.music.bitchord.data.model.HomeShelf(
+                                    title = "Followed Artists on Spotify",
+                                    items = items,
+                                ),
+                            ),
+                        )
+                    }
                 }
             }
+            // Fetch only the first page of playlists (up to 50) for fast Home loading.
             val playlistsDeferred = async {
-                runCatching { playlists() }
+                runCatching {
+                    withTimeoutOrNull(5_000L) {
+                        val firstPage = withAuthRetry { headers -> playlistPage(headers, 0).first }
+                        listOf(SpotifyPlaylist(id = LIKED_ID, name = "Liked Songs", owner = null, imageUrl = LIKED_COVER)) + firstPage
+                    }.orEmpty()
+                }.also { res ->
+                    val pls = res.getOrDefault(emptyList())
+                    if (pls.isNotEmpty()) {
+                        onShelves?.invoke(
+                            listOf(
+                                com.music.bitchord.data.model.HomeShelf(
+                                    title = "Your Spotify Playlists",
+                                    items = pls.map { pl ->
+                                        com.music.bitchord.data.model.ShelfItem(
+                                            title = pl.name,
+                                            subtitle = pl.owner ?: "Spotify",
+                                            thumbnailUrl = pl.imageUrl,
+                                            videoId = null,
+                                            browseId = SPOTIFY_PAGE_PREFIX + pl.id,
+                                        )
+                                    },
+                                ),
+                            ),
+                        )
+                    }
+                }
             }
 
             val homeFeedResult = homeFeedDeferred.await()

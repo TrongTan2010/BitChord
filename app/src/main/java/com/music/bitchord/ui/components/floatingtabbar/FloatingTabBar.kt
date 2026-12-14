@@ -695,6 +695,7 @@ private fun SharedTransitionScope.ExpandedBar(
             if (standaloneTab != null) {
                 ExpandedStandaloneTab(
                     standaloneTab = standaloneTab,
+                    isSelected = standaloneTab.key == selectedTabKey,
                     shapes = shapes,
                     colors = colors,
                     elevations = elevations,
@@ -1016,6 +1017,7 @@ private fun SharedTransitionScope.ExpandedTabs(
 @Composable
 private fun SharedTransitionScope.ExpandedStandaloneTab(
     standaloneTab: FloatingTabBarTab,
+    isSelected: Boolean,
     shapes: FloatingTabBarShapes,
     colors: FloatingTabBarColors,
     elevations: FloatingTabBarElevations,
@@ -1023,11 +1025,14 @@ private fun SharedTransitionScope.ExpandedStandaloneTab(
     modifier: Modifier,
     tabBarContentModifier: @Composable () -> Modifier
 ) {
-    Tab(
-        icon = standaloneTab.icon,
-        title = standaloneTab.title,
-        isInline = false,
-        isStandalone = true,
+    val reduceAnimation by AppSettings.reduceAnimation.collectAsStateWithLifecycle()
+    val iconScale by animateFloatAsState(
+        targetValue = if (isSelected) 1.1f else 1f,
+        animationSpec = if (reduceAnimation) snap() else GlassSpring,
+        label = "standaloneOrbScale",
+    )
+    Box(
+        contentAlignment = Alignment.Center,
         modifier = modifier
             .sharedElement(
                 sharedContentState = rememberSharedContentState("standaloneTab"),
@@ -1049,7 +1054,24 @@ private fun SharedTransitionScope.ExpandedStandaloneTab(
                 indication = standaloneTab.indication?.invoke(),
                 interactionSource = remember { MutableInteractionSource() }
             )
-    )
+            .padding(4.dp)
+    ) {
+        if (isSelected) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(colors.indicatorColor, shapes.standaloneTabShape)
+            )
+        }
+        Box(
+            modifier = Modifier.graphicsLayer {
+                scaleX = iconScale
+                scaleY = iconScale
+            }
+        ) {
+            standaloneTab.icon()
+        }
+    }
 }
 
 @Composable

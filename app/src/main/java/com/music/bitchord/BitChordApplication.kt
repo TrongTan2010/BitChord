@@ -213,6 +213,7 @@ class BitChordApplication : Application(), SingletonImageLoader.Factory, Configu
         // suspend call chain that reaches it (a track's canvas lookup) has
         // one to hand — see SpotifyToken's doc for why.
         SpotifyToken.init(this)
+        com.music.bitchord.data.soundcloud.SoundCloudClientIdManager.init(this)
         // A sideloaded update is just a new APK over the old one, so app data —
         // including whatever the old build left in the image cache — survives
         // it untouched. Wipe that on the first launch of a higher versionCode so
@@ -253,6 +254,9 @@ class BitChordApplication : Application(), SingletonImageLoader.Factory, Configu
         CoroutineScope(Dispatchers.IO).launch {
             Downloads.reclaimOrphanedPackages(this@BitChordApplication)
             Downloads.reclaimOrphanedArtwork(this@BitChordApplication)
+            // Lazily pre-warm SoundCloud client_id off the startup path so switching
+            // to the SoundCloud Home tab doesn't wait on HTML + JS scraping.
+            runCatching { com.music.bitchord.data.soundcloud.SoundCloudClientIdManager.getClientId() }
         }
         // Listens queued before the app was killed go out now rather than
         // waiting for the next play to trigger a flush. Off the joined thread:

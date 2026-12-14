@@ -14,8 +14,12 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.windowInsetsPadding
@@ -25,7 +29,10 @@ import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -82,7 +89,7 @@ internal val PILL_INSET = 4.dp
  * The tab bar's margin at either side of the screen: Apple's is 19pt, wider
  * than the page's own [BAR_GUTTER].
  */
-internal val NAV_BAR_GUTTER = 19.dp
+internal val NAV_BAR_GUTTER = 16.dp
 
 /**
  * How far above [floatingBarInsets] the bar sits: on a gesture inset of 15dp
@@ -190,23 +197,25 @@ fun FloatingBottomBar(
     val reduceDynamicBlur by AppSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
     val useGlass = LocalLiquidGlassEnabled.current && isGlassSupported()
     val reduceAnimation by AppSettings.reduceAnimation.collectAsStateWithLifecycle()
-    // The glass settle is exactly the motion "reduce animation" promises to
-    // drop — snapping both the indicator's travel and the glyph's pop to
-    // their target leaves the tap itself instant rather than eased.
     val glassSpec: AnimationSpec<Float> = if (reduceAnimation) snap() else GlassSpring
+
+    // Split into primary dock pill (first 4 tabs) + detached circular Search orb (last tab)
+    val hasDetachedSearch = tabs.size >= 3
+    val primaryTabs = if (hasDetachedSearch) tabs.dropLast(1) else tabs
+    val searchTab = if (hasDetachedSearch) tabs.last() else null
+    val searchTabIndex = tabs.lastIndex
+    val isSearchSelected = hasDetachedSearch && selectedIndex == searchTabIndex
+    val primarySelectedIndex = if (selectedIndex in primaryTabs.indices) selectedIndex else -1
 
     var dragOffset by remember { mutableFloatStateOf(0f) }
     val haptics = rememberHaptics()
     val density = LocalDensity.current
-    val currentSelectedIndex by rememberUpdatedState(selectedIndex)
+    val currentSelectedIndex by rememberUpdatedState(primarySelectedIndex)
 
     var rowSize by remember { mutableStateOf(IntSize.Zero) }
-    val gapPx = with(density) { 6.dp.toPx() }
-    val n = tabs.size
+    val gapPx = with(density) { 4.dp.toPx() }
+    val n = primaryTabs.size
 
-    // With weight(1f) + spacedBy(gap):
-    //   tabWidth = (rowWidth - gap*(n-1)) / n
-    //   tab i left edge = i * (tabWidth + gap) = i * (rowWidth + gap) / n
     val tabWidthPx = if (rowSize.width > 0 && n > 0) {
         (rowSize.width - gapPx * (n - 1)) / n
     } else 0f
@@ -214,15 +223,12 @@ fun FloatingBottomBar(
         (rowSize.width + gapPx) / n
     } else 0f
 
-    // The drag below runs in one coroutine for the life of the bar, so it
-    // reads everything that can change under it through these. Read plainly,
-    // each would stay what it was on the first touch.
     val currentTabStepPx by rememberUpdatedState(tabStepPx)
-    val currentLastIndex by rememberUpdatedState(tabs.lastIndex)
+    val currentLastIndex by rememberUpdatedState(primaryTabs.lastIndex)
     val currentOnTabSelected by rememberUpdatedState(onTabSelected)
 
-    val pillTargetPx = if (tabStepPx > 0f) {
-        selectedIndex * tabStepPx + dragOffset
+    val pillTargetPx = if (tabStepPx > 0f && primarySelectedIndex >= 0) {
+        primarySelectedIndex * tabStepPx + dragOffset
     } else 0f
 
     val animatedPillOffset by animateFloatAsState(
@@ -231,134 +237,203 @@ fun FloatingBottomBar(
         label = "pillOffset",
     )
 
-    // How much of a tab's stride is still ahead of the indicator: 0 at rest,
-    // toward 1 in the middle of a move or under a drag that has run away from
-    // it. The stretch below is a function of this and nothing else, which is
-    // what keeps it honest — the shape can only be deformed while it is
-    // actually behind where it is going.
-    val lag = if (tabStepPx > 0f) {
+    val lag = if (tabStepPx > 0f && primarySelectedIndex >= 0) {
         (abs(pillTargetPx - animatedPillOffset) / tabStepPx).coerceIn(0f, 1f)
     } else {
         0f
     }
 
-    var lastHapticTab by remember { mutableIntStateOf(selectedIndex) }
+    var lastHapticTab by remember { mutableIntStateOf(primarySelectedIndex.coerceAtLeast(0)) }
 
     LaunchedEffect(selectedIndex) {
         dragOffset = 0f
-        lastHapticTab = selectedIndex
+        if (primarySelectedIndex >= 0) lastHapticTab = primarySelectedIndex
     }
 
-    val indicatorFill = dynamicTint?.copy(alpha = 0.22f)
-        ?: MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
+    val indicatorFill = dynamicTint?.copy(alpha = 0.26f)
+        ?: MaterialTheme.colorScheme.primary.copy(alpha = 0.19f)
+    val specularRim = remember {
+        Brush.verticalGradient(
+            colors = listOf(
+                Color.White.copy(alpha = 0.24f),
+                Color.White.copy(alpha = 0.06f),
+            ),
+        )
+    }
+    val glassTint = glassContentColor()
+    val adaptiveTint = if (useGlass) glassTint else null
 
-    Box(
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.CenterVertically,
         modifier = modifier
             .windowInsetsPadding(floatingBarInsets)
             .padding(horizontal = NAV_BAR_GUTTER)
             .padding(bottom = NAV_BAR_LIFT)
             .fillMaxWidth()
-            .clip(pillShape)
-            .then(
-                if (reduceDynamicBlur) {
-                    Modifier.background(container)
-                } else if (useGlass) {
-                    Modifier.liquidGlass(shape = pillShape)
-                } else {
-                    Modifier.optimizedHazeEffect(
-                        state = hazeState,
-                        style = HazeMaterials.regular(container),
-                    )
-                },
-            )
-            .border(GLASS_EDGE_WIDTH, GLASS_EDGE_COLOR, pillShape)
-            .padding(horizontal = PILL_INSET, vertical = PILL_INSET),
+            .height(IntrinsicSize.Max),
     ) {
-        if (tabWidthPx > 0f) {
-            Box(
-                modifier = Modifier
-                    .width(with(density) { tabWidthPx.toDp() })
-                    .height(with(density) { rowSize.height.toDp() })
-                    .graphicsLayer {
-                        translationX = animatedPillOffset
-                        // Around its own centre, so the indicator draws out
-                        // both ways rather than growing a tail off one edge —
-                        // a leading edge that ran ahead of the glyph it is
-                        // meant to be behind would read as two things moving,
-                        // not one thing stretching.
-                        scaleX = 1f + lag * STRETCH
-                        scaleY = 1f - lag * STRETCH * SQUASH
-                    }
-                    .clip(pillShape)
-                    .background(indicatorFill),
-            )
-        }
-
-        Row(
+        // Main 4-tab floating pill
+        Box(
             modifier = Modifier
-                .fillMaxWidth()
-                .onSizeChanged { rowSize = it }
-                .pointerInput(Unit) {
-                    // Every drag measures from the tab selected when it starts.
-                    // A stale index here measured them all from the tab the bar
-                    // first opened on: a drag right of it still landed, while
-                    // one to the left clamped back onto it and read as no change.
-                    var totalDrag = 0f
-                    var dragStartIndex = currentSelectedIndex
-                    detectHorizontalDragGestures(
-                        onDragStart = {
-                            totalDrag = 0f
-                            dragStartIndex = currentSelectedIndex
-                        },
-                        onDragCancel = { dragOffset = 0f },
-                        onDragEnd = {
-                            val step = currentTabStepPx
-                            if (step > 0f) {
+                .weight(1f)
+                .clip(pillShape)
+                .then(
+                    if (reduceDynamicBlur) {
+                        Modifier.background(container)
+                    } else if (useGlass) {
+                        Modifier.liquidGlass(shape = pillShape)
+                    } else {
+                        Modifier.optimizedHazeEffect(
+                            state = hazeState,
+                            style = HazeMaterials.regular(container),
+                        )
+                    },
+                )
+                .border(0.75.dp, specularRim, pillShape)
+                .padding(horizontal = PILL_INSET, vertical = PILL_INSET),
+        ) {
+            if (tabWidthPx > 0f && primarySelectedIndex >= 0) {
+                Box(
+                    modifier = Modifier
+                        .width(with(density) { tabWidthPx.toDp() })
+                        .height(with(density) { rowSize.height.toDp() })
+                        .graphicsLayer {
+                            translationX = animatedPillOffset
+                            scaleX = 1f + lag * STRETCH
+                            scaleY = 1f - lag * STRETCH * SQUASH
+                        }
+                        .clip(pillShape)
+                        .background(indicatorFill),
+                )
+            }
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .onSizeChanged { rowSize = it }
+                    .pointerInput(Unit) {
+                        var totalDrag = 0f
+                        var dragStartIndex = currentSelectedIndex
+                        detectHorizontalDragGestures(
+                            onDragStart = {
+                                if (currentSelectedIndex < 0) return@detectHorizontalDragGestures
+                                totalDrag = 0f
+                                dragStartIndex = currentSelectedIndex
+                            },
+                            onDragCancel = { dragOffset = 0f },
+                            onDragEnd = {
+                                val step = currentTabStepPx
+                                if (step > 0f && dragStartIndex >= 0) {
+                                    val absoluteIndexFloat = (dragStartIndex + totalDrag / step)
+                                        .coerceIn(0f, currentLastIndex.toFloat())
+                                    val newIndex = absoluteIndexFloat.roundToInt()
+                                    if (newIndex != currentSelectedIndex) {
+                                        currentOnTabSelected(newIndex)
+                                    }
+                                }
+                                dragOffset = 0f
+                            },
+                            onHorizontalDrag = { _, delta ->
+                                val step = currentTabStepPx
+                                if (step <= 0f || dragStartIndex < 0) return@detectHorizontalDragGestures
+                                totalDrag += delta
                                 val absoluteIndexFloat = (dragStartIndex + totalDrag / step)
                                     .coerceIn(0f, currentLastIndex.toFloat())
-                                val newIndex = absoluteIndexFloat.roundToInt()
-                                if (newIndex != currentSelectedIndex) {
-                                    currentOnTabSelected(newIndex)
-                                }
-                            }
-                            dragOffset = 0f
-                        },
-                        onHorizontalDrag = { _, delta ->
-                            val step = currentTabStepPx
-                            if (step <= 0f) return@detectHorizontalDragGestures
-                            totalDrag += delta
-                            val absoluteIndexFloat = (dragStartIndex + totalDrag / step)
-                                .coerceIn(0f, currentLastIndex.toFloat())
-                            dragOffset = absoluteIndexFloat * step - currentSelectedIndex * step
+                                dragOffset = absoluteIndexFloat * step - currentSelectedIndex * step
 
-                            val approxTab = absoluteIndexFloat.roundToInt()
-                            if (approxTab != lastHapticTab) {
-                                haptics.play(Haptic.Tick)
-                                lastHapticTab = approxTab
-                            }
+                                val approxTab = absoluteIndexFloat.roundToInt()
+                                if (approxTab != lastHapticTab) {
+                                    haptics.play(Haptic.Tick)
+                                    lastHapticTab = approxTab
+                                }
+                            },
+                        )
+                    },
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                primaryTabs.forEachIndexed { index, tab ->
+                    BottomBarItem(
+                        tab = tab,
+                        selected = index == selectedIndex,
+                        glassSpec = glassSpec,
+                        selectedTint = adaptiveTint,
+                        unselectedTint = adaptiveTint?.copy(alpha = 0.56f),
+                        onClick = { onTabSelected(index) },
+                        onActiveTabTap = onActiveTabTap,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            }
+        }
+
+        // Detached circular Search orb (iOS 26 style)
+        if (searchTab != null) {
+            val orbScale by animateFloatAsState(
+                targetValue = if (isSearchSelected) 1.1f else 1f,
+                animationSpec = glassSpec,
+                label = "searchOrbScale",
+            )
+            val orbTint by animateColorAsState(
+                targetValue = if (isSearchSelected) {
+                    adaptiveTint ?: MaterialTheme.colorScheme.primary
+                } else {
+                    adaptiveTint?.copy(alpha = 0.65f) ?: MaterialTheme.colorScheme.onSurfaceVariant
+                },
+                animationSpec = tween(200),
+                label = "searchOrbTint",
+            )
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .fillMaxHeight()
+                    .aspectRatio(1f)
+                    .clip(CircleShape)
+                    .then(
+                        if (reduceDynamicBlur) {
+                            Modifier.background(container)
+                        } else if (useGlass) {
+                            Modifier.liquidGlass(shape = CircleShape)
+                        } else {
+                            Modifier.optimizedHazeEffect(
+                                state = hazeState,
+                                style = HazeMaterials.regular(container),
+                            )
                         },
                     )
-                },
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            // A real glass pill samples whatever artwork is behind it, not the
-            // theme's surface color, so a fixed onSurfaceVariant gray can lose
-            // contrast against it. Glass mode reads luminance off the surface
-            // color instead and picks pure black or white, same as the tint
-            // Echo's floating nav bar uses for its own liquid glass.
-            val glassTint = glassContentColor()
-            val adaptiveTint = if (useGlass) glassTint else null
-            tabs.forEachIndexed { index, tab ->
-                BottomBarItem(
-                    tab = tab,
-                    selected = index == selectedIndex,
-                    glassSpec = glassSpec,
-                    selectedTint = adaptiveTint,
-                    unselectedTint = adaptiveTint?.copy(alpha = 0.65f),
-                    onClick = { onTabSelected(index) },
-                    onActiveTabTap = onActiveTabTap,
-                    modifier = Modifier.weight(1f),
+                    .border(0.75.dp, specularRim, CircleShape)
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                    ) {
+                        if (isSearchSelected) {
+                            onActiveTabTap()
+                        } else {
+                            haptics.play(Haptic.Select)
+                        }
+                        onTabSelected(searchTabIndex)
+                    }
+                    .padding(PILL_INSET),
+            ) {
+                if (isSearchSelected) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .clip(CircleShape)
+                            .background(indicatorFill),
+                    )
+                }
+                Icon(
+                    imageVector = searchTab.icon,
+                    contentDescription = searchTab.label,
+                    tint = orbTint,
+                    modifier = Modifier
+                        .size(25.dp)
+                        .graphicsLayer {
+                            scaleX = orbScale
+                            scaleY = orbScale
+                        },
                 )
             }
         }
@@ -426,7 +501,9 @@ private fun BottomBarItem(
         Spacer(Modifier.height(TAB_ICON_LABEL_GAP))
         Text(
             text = tab.label,
-            style = tabLabelStyle(),
+            style = tabLabelStyle().copy(
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+            ),
             color = tint,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,

@@ -1,5 +1,7 @@
 package com.music.bitchord.data.soundcloud
 
+import android.content.Context
+import android.content.SharedPreferences
 import com.music.bitchord.data.Http
 import com.music.bitchord.data.TrackLog
 import kotlinx.coroutines.CancellationException
@@ -34,6 +36,20 @@ open class SoundCloudClientIdManager(
     @Volatile
     private var cachedAtMs: Long = 0L
 
+    @Volatile
+    private var prefs: SharedPreferences? = null
+
+    fun init(context: Context) {
+        val p = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        prefs = p
+        val savedId = p.getString(KEY_CLIENT_ID, null)?.takeIf { it.isNotBlank() }
+        val savedAt = p.getLong(KEY_CACHED_AT, 0L)
+        if (savedId != null && clockMs() - savedAt < CLIENT_ID_TTL_MS) {
+            cachedClientId = savedId
+            cachedAtMs = savedAt
+        }
+    }
+
     open suspend fun getClientId(forceRefresh: Boolean = false): String? = withContext(Dispatchers.IO) {
         val now = clockMs()
         val current = cachedClientId
@@ -48,14 +64,17 @@ open class SoundCloudClientIdManager(
             }
             val discovered = discoverClientId()
             if (!discovered.isNullOrBlank()) {
+                val ts = clockMs()
                 cachedClientId = discovered
-                cachedAtMs = clockMs()
+                cachedAtMs = ts
+                persist(discovered, ts)
                 return@withLock discovered
             }
             if (forceRefresh) {
                 // Clear stale ID if forced refresh could not recover one.
                 cachedClientId = null
                 cachedAtMs = 0L
+                clearPersisted()
                 null
             } else {
                 lockedCurrent
@@ -66,6 +85,22 @@ open class SoundCloudClientIdManager(
     open fun invalidate() {
         cachedClientId = null
         cachedAtMs = 0L
+        clearPersisted()
+    }
+
+    private fun persist(clientId: String, fetchedAtMs: Long) {
+        runCatching {
+            prefs?.edit()
+                ?.putString(KEY_CLIENT_ID, clientId)
+                ?.putLong(KEY_CACHED_AT, fetchedAtMs)
+                ?.apply()
+        }
+    }
+
+    private fun clearPersisted() {
+        runCatching {
+            prefs?.edit()?.remove(KEY_CLIENT_ID)?.remove(KEY_CACHED_AT)?.apply()
+        }
     }
 
     fun seedForTests(clientId: String, fetchedAtMs: Long = clockMs()) {
@@ -80,12 +115,18 @@ open class SoundCloudClientIdManager(
         val scripts = (scriptRegex ?: SCRIPT_REGEX).findAll(html).map { it.value }.distinct().toList()
         if (scripts.isEmpty()) return null
 
+        // SoundCloud almost always places client_id in its very last asset bundle;
+        // check it first to avoid downloading megabytes of extra JS on mobile networks.
+        extractClientIdFromText(fetchText(scripts.last()).orEmpty())?.let { return it }
+        val remaining = scripts.dropLast(1)
+        if (remaining.isEmpty()) return null
+
         return coroutineScope {
-            val tail = scripts.takeLast(6).reversed()
+            val tail = remaining.takeLast(5).reversed()
             tail.map { url -> async { extractClientIdFromText(fetchText(url).orEmpty()) } }
                 .awaitAll()
                 .firstOrNull { !it.isNullOrBlank() }
-                ?: scripts.dropLast(6).reversed()
+                ?: remaining.dropLast(5).reversed()
                     .map { url -> async { extractClientIdFromText(fetchText(url).orEmpty()) } }
                     .awaitAll()
                     .firstOrNull { !it.isNullOrBlank() }
@@ -122,6 +163,9 @@ open class SoundCloudClientIdManager(
 
     companion object : SoundCloudClientIdManager() {
         private const val TAG = "BitChordSoundCloud"
+        private const val PREFS_NAME = "soundcloud_client_id_cache"
+        private const val KEY_CLIENT_ID = "client_id"
+        private const val KEY_CACHED_AT = "cached_at_ms"
         const val DEFAULT_WEB_URL = "https://soundcloud.com"
         const val CLIENT_ID_TTL_MS = 6L * 60L * 60L * 1000L
         const val DESKTOP_UA =

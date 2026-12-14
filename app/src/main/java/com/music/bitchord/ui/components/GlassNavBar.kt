@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Pause
@@ -124,7 +125,7 @@ fun GlassNavBar(
     val pillShape = rememberLiquidGlassPillShape()
     val contentColor = glassContentColor()
     val selectedColor = contentColor
-    val unselectedColor = contentColor.copy(alpha = 0.65f)
+    val unselectedColor = contentColor.copy(alpha = 0.56f)
     val haptics = rememberHaptics()
 
     val currentOnTabSelected by rememberUpdatedState(onTabSelected)
@@ -214,9 +215,16 @@ fun GlassNavBar(
         // padding is gone with it: the tabs divide the pill by weight now, the
         // way the plain bar's do, so a per-tab horizontal padding would only
         // inset the ripple.
+        shapes = FloatingTabBarDefaults.shapes(
+            tabBarShape = pillShape,
+            standaloneTabShape = CircleShape,
+            tabShape = pillShape,
+            accessoryShape = pillShape,
+        ),
         sizes = FloatingTabBarDefaults.sizes(
             tabBarContentPadding = PaddingValues(PILL_INSET),
             tabExpandedContentPadding = PaddingValues(vertical = TAB_VERTICAL_PADDING),
+            componentSpacing = DETACHED_ORB_GAP,
             // Collapsed, Apple's row is narrower and more spaced: 48pt circles
             // 28pt in from the screen's sides, 14pt apart, centred on the line
             // the expanded bar's middle runs along.
@@ -232,12 +240,13 @@ fun GlassNavBar(
         contentKey = remember(selectedIndex, tabs, contentColor) {
             listOf(selectedIndex, tabs, contentColor)
         },
-        // Expanded, Search shares the tab pill; collapsed, it is the circle at
-        // the end of the row.
-        mergeStandaloneWhenExpanded = true,
+        // iOS 26 Liquid Glass dock: 4 main tabs inside the glass pill + detached
+        // circular Search orb beside it (both expanded and collapsed).
+        mergeStandaloneWhenExpanded = false,
     ) {
         tabs.forEachIndexed { index, tab ->
             val isSelected = index == selectedIndex
+            val isStandalone = index == standaloneIndex
             val tint = if (isSelected) selectedColor else unselectedColor
             val onClick = {
                 if (isSelected) {
@@ -252,24 +261,22 @@ fun GlassNavBar(
                     imageVector = tab.icon,
                     contentDescription = tab.label,
                     tint = tint,
-                    modifier = Modifier.size(TAB_ICON_SIZE),
+                    modifier = Modifier.size(if (isStandalone) SEARCH_ORB_ICON_SIZE else TAB_ICON_SIZE),
                 )
             }
             val title = @Composable {
                 Text(
                     text = tab.label,
-                    style = tabLabelStyle(),
+                    style = tabLabelStyle().copy(
+                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                    ),
                     color = tint,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    // The library's Tab stacks the glyph and the label
-                    // with nothing between them; the plain bar spaces
-                    // them, and this is where that gap goes.
                     modifier = Modifier.padding(top = TAB_ICON_LABEL_GAP),
                 )
             }
-            if (index == standaloneIndex) {
-                // Titled for the expanded bar, where it is the pill's last tab.
+            if (isStandalone) {
                 standaloneTab(key = index, icon = icon, onClick = onClick, title = title)
             } else {
                 tab(key = index, icon = icon, title = title, onClick = onClick)
@@ -555,6 +562,8 @@ private fun GlassNowPlaying(
 /** The collapsed row's margin at either side of the screen, and its items' spacing. */
 private val INLINE_GUTTER = 28.dp
 private val INLINE_SPACING = 14.dp
+private val DETACHED_ORB_GAP = 10.dp
+private val SEARCH_ORB_ICON_SIZE = 25.dp
 
 /**
  * Half the difference between the expanded tab row, 62dp, and the collapsed

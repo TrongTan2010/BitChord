@@ -97,8 +97,8 @@ private const val FROST_RESOLUTION_SCALE = 0.25f
  * against a dark page — it is the same near-black the page is. The glass gets
  * its edge from [Highlight], and this is that edge for everything that does not.
  */
-internal val GLASS_EDGE_WIDTH = 0.5.dp
-internal val GLASS_EDGE_COLOR = Color.White.copy(alpha = 0.10f)
+internal val GLASS_EDGE_WIDTH = 0.75.dp
+internal val GLASS_EDGE_COLOR = Color.White.copy(alpha = 0.16f)
 
 /**
  * Icon and label colour for content sitting on a glass surface.
@@ -135,7 +135,7 @@ fun glassIndicatorColor(): Color {
 }
 
 /** The selected tab's pill in dark theme, a step whiter than the bar. */
-private const val DARK_INDICATOR_OPACITY = 0.14f
+private const val DARK_INDICATOR_OPACITY = 0.19f
 
 /**
  * A lightweight visual match for liquid glass over a stable background.

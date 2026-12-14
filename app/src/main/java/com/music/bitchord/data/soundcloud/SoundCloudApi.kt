@@ -13,6 +13,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
@@ -218,23 +219,46 @@ open class SoundCloudApiClient(
             SoundCloudUser(id = id, username = username, avatarUrl = avatar)
         }
 
-    open suspend fun homeShelves(configId: String = SourceRegistry.builtInConfigId(SourceKind.SOUNDCLOUD)): List<HomeShelf> =
+    open suspend fun homeShelves(
+        configId: String = SourceRegistry.builtInConfigId(SourceKind.SOUNDCLOUD),
+        onShelves: ((List<HomeShelf>) -> Unit)? = null,
+    ): List<HomeShelf> =
         withContext(Dispatchers.IO) {
             coroutineScope {
                 val trendingDeferred = async {
-                    runCatching { chartShelf("Trending Now", "trending", "soundcloud:genres:all-music", configId) }.getOrNull()
+                    withTimeoutOrNull(HOME_REQUEST_TIMEOUT_MS) {
+                        runCatching { chartShelf("Trending Now", "trending", "soundcloud:genres:all-music", configId) }.getOrNull()
+                    }?.also { shelf ->
+                        if (shelf.items.isNotEmpty()) onShelves?.invoke(listOf(shelf))
+                    }
                 }
                 val selectionsDeferred = async {
-                    runCatching { mixedSelectionsShelves() }.getOrDefault(emptyList())
+                    withTimeoutOrNull(HOME_REQUEST_TIMEOUT_MS) {
+                        runCatching { mixedSelectionsShelves() }.getOrDefault(emptyList())
+                    }.orEmpty().also { list ->
+                        if (list.isNotEmpty()) onShelves?.invoke(list)
+                    }
                 }
                 val hasOAuth = !oauthTokenProvider().isNullOrBlank()
                 val likedDeferred = if (hasOAuth) {
-                    async { runCatching { userLikesShelf(configId) }.getOrNull() }
+                    async {
+                        withTimeoutOrNull(HOME_REQUEST_TIMEOUT_MS) {
+                            runCatching { userLikesShelf(configId) }.getOrNull()
+                        }?.also { shelf ->
+                            if (shelf.items.isNotEmpty()) onShelves?.invoke(listOf(shelf))
+                        }
+                    }
                 } else {
                     null
                 }
                 val playlistsDeferred = if (hasOAuth) {
-                    async { runCatching { userPlaylistsShelf() }.getOrNull() }
+                    async {
+                        withTimeoutOrNull(HOME_REQUEST_TIMEOUT_MS) {
+                            runCatching { userPlaylistsShelf() }.getOrNull()
+                        }?.also { shelf ->
+                            if (shelf.items.isNotEmpty()) onShelves?.invoke(listOf(shelf))
+                        }
+                    }
                 } else {
                     null
                 }
@@ -547,6 +571,7 @@ open class SoundCloudApiClient(
 
     companion object {
         const val DEFAULT_API_BASE = "https://api-v2.soundcloud.com"
+        private const val HOME_REQUEST_TIMEOUT_MS = 7_000L
 
         fun SoundCloudTrack.toSong(configId: String): Song = Song(
             videoId = SourceRegistry.trackKey(configId, rawId.toString()),

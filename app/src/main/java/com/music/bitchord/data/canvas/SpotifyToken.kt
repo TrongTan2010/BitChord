@@ -2,12 +2,16 @@ package com.music.bitchord.data.canvas
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.content.SharedPreferences
 import android.graphics.Bitmap
 import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebStorage
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import java.io.ByteArrayInputStream
 import com.music.bitchord.data.DebugLog as Log
 import com.music.bitchord.data.Http
 import com.music.bitchord.data.settings.AppSettings
@@ -57,12 +61,21 @@ object SpotifyToken {
     private const val BRIDGE_NAME = "BitChordSpotifyTokenBridge"
     private const val HARVEST_TIMEOUT_MS = 20_000L
     private const val DEFAULT_TOKEN_LIFETIME_MS = 3_600_000L
+    private const val PREFS_NAME = "spotify_token_cache"
+    private const val KEY_COOKIE_HASH = "cookie_hash"
+    private const val KEY_ACCESS_TOKEN = "access_token"
+    private const val KEY_ACCESS_EXPIRES = "access_expires"
+    private const val KEY_CLIENT_ID = "client_id"
+    private const val KEY_CLIENT_TOKEN = "client_token"
+    private const val KEY_CLIENT_EXPIRES = "client_expires"
 
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
     private val harvestMutex = Mutex()
 
     @Volatile private var appContext: Context? = null
+    @Volatile private var prefs: SharedPreferences? = null
 
+    @Volatile private var cachedCookieHash: Int = 0
     @Volatile private var cachedAccessToken: String? = null
     @Volatile private var accessTokenExpiresAtMs = 0L
     @Volatile private var cachedClientId: String? = null
@@ -75,15 +88,36 @@ object SpotifyToken {
     internal data class HarvestedToken(val token: String, val expiresAt: Long, val clientId: String?)
 
     fun init(context: Context) {
-        appContext = context.applicationContext
+        val app = context.applicationContext
+        appContext = app
+        val p = app.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        prefs = p
+        val now = System.currentTimeMillis()
+        val savedHash = p.getInt(KEY_COOKIE_HASH, 0)
+        val savedAccess = p.getString(KEY_ACCESS_TOKEN, null)?.takeIf { it.isNotBlank() }
+        val savedAccessExp = p.getLong(KEY_ACCESS_EXPIRES, 0L)
+        if (savedHash != 0 && savedAccess != null && now < savedAccessExp - 30_000) {
+            cachedCookieHash = savedHash
+            cachedAccessToken = savedAccess
+            accessTokenExpiresAtMs = savedAccessExp
+            cachedClientId = p.getString(KEY_CLIENT_ID, null)?.takeIf { it.isNotBlank() }
+            val savedClientTok = p.getString(KEY_CLIENT_TOKEN, null)?.takeIf { it.isNotBlank() }
+            val savedClientExp = p.getLong(KEY_CLIENT_EXPIRES, 0L)
+            if (savedClientTok != null && now < savedClientExp - 30_000) {
+                cachedClientToken = savedClientTok
+                clientTokenExpiresAtMs = savedClientExp
+            }
+        }
     }
 
     fun invalidate() {
+        cachedCookieHash = 0
         cachedAccessToken = null
         accessTokenExpiresAtMs = 0L
         cachedClientId = null
         cachedClientToken = null
         clientTokenExpiresAtMs = 0L
+        runCatching { prefs?.edit()?.clear()?.apply() }
     }
 
     suspend fun forceRefreshAccessToken(): String? {
@@ -105,13 +139,18 @@ object SpotifyToken {
     suspend fun accessToken(): String? {
         val cookie = AppSettings.spotifySpdcToken.value
         if (cookie.isBlank()) return null
+        val cookieHash = cookie.hashCode()
 
         val now = System.currentTimeMillis()
-        cachedAccessToken?.let { if (now < accessTokenExpiresAtMs - 30_000) return it }
+        cachedAccessToken?.let {
+            if (cachedCookieHash == cookieHash && now < accessTokenExpiresAtMs - 30_000) return it
+        }
 
         return harvestMutex.withLock {
             val stillNow = System.currentTimeMillis()
-            cachedAccessToken?.let { if (stillNow < accessTokenExpiresAtMs - 30_000) return@withLock it }
+            cachedAccessToken?.let {
+                if (cachedCookieHash == cookieHash && stillNow < accessTokenExpiresAtMs - 30_000) return@withLock it
+            }
 
             val context = appContext
             val harvested = if (context != null) {
@@ -126,9 +165,18 @@ object SpotifyToken {
                 return@withLock null
             }
 
+            cachedCookieHash = cookieHash
             cachedAccessToken = harvested.token
             accessTokenExpiresAtMs = harvested.expiresAt
             harvested.clientId?.let { cachedClientId = it }
+            runCatching {
+                prefs?.edit()
+                    ?.putInt(KEY_COOKIE_HASH, cookieHash)
+                    ?.putString(KEY_ACCESS_TOKEN, harvested.token)
+                    ?.putLong(KEY_ACCESS_EXPIRES, harvested.expiresAt)
+                    ?.putString(KEY_CLIENT_ID, harvested.clientId)
+                    ?.apply()
+            }
             Log.d(TAG, "harvested access token, good until ${java.util.Date(harvested.expiresAt)}")
             harvested.token
         }
@@ -178,6 +226,9 @@ object SpotifyToken {
             webView = WebView(context).apply {
                 settings.javaScriptEnabled = true
                 settings.domStorageEnabled = true
+                settings.loadsImagesAutomatically = false
+                settings.blockNetworkImage = true
+                settings.mediaPlaybackRequiresUserGesture = true
                 settings.userAgentString = CANVAS_UA
                 cookieManager.setAcceptThirdPartyCookies(this, true)
                 addJavascriptInterface(TokenBridge(deferred) { pageUrl.get() }, BRIDGE_NAME)
@@ -186,6 +237,30 @@ object SpotifyToken {
                 webViewClient = object : WebViewClient() {
                     override fun shouldOverrideUrlLoading(view: WebView, url: String): Boolean =
                         !isAllowedSpotifyWebUrl(url)
+
+                    override fun shouldInterceptRequest(
+                        view: WebView,
+                        request: WebResourceRequest,
+                    ): WebResourceResponse? {
+                        val path = request.url?.path?.lowercase().orEmpty()
+                        val skip = path.endsWith(".png") ||
+                            path.endsWith(".jpg") ||
+                            path.endsWith(".jpeg") ||
+                            path.endsWith(".webp") ||
+                            path.endsWith(".gif") ||
+                            path.endsWith(".svg") ||
+                            path.endsWith(".woff") ||
+                            path.endsWith(".woff2") ||
+                            path.endsWith(".ttf") ||
+                            path.endsWith(".css") ||
+                            path.endsWith(".mp4") ||
+                            path.endsWith(".mp3")
+                        return if (skip) {
+                            WebResourceResponse("text/plain", "utf-8", ByteArrayInputStream(ByteArray(0)))
+                        } else {
+                            null
+                        }
+                    }
 
                     override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
                         super.onPageStarted(view, url, favicon)
@@ -412,6 +487,12 @@ object SpotifyToken {
 
         cachedClientToken = token
         clientTokenExpiresAtMs = now + ttlSeconds * 1000
+        runCatching {
+            prefs?.edit()
+                ?.putString(KEY_CLIENT_TOKEN, token)
+                ?.putLong(KEY_CLIENT_EXPIRES, clientTokenExpiresAtMs)
+                ?.apply()
+        }
         Log.d(TAG, "minted client token, good for ${ttlSeconds}s")
         return token
     }
