@@ -76,6 +76,11 @@ enum class LyricsSource(
         detail = "Contributed by listeners, so it has what nobody licensed",
         wordSynced = true,
     ),
+    SPOTIFY(
+        label = "Spotify",
+        detail = "Synced lyrics from your signed-in Spotify session",
+        wordSynced = false,
+    ),
     YOUTUBE_TRANSCRIPT(
         label = "YouTube captions",
         detail = "Timed captions matched to the exact playing video",

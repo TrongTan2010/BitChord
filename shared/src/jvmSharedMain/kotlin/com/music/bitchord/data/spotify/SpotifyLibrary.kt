@@ -100,8 +100,12 @@ object SpotifyLibrary {
     @Volatile
     internal var restEndpoint: String = DEFAULT_REST_ENDPOINT
 
+    @Volatile
+    internal var spclientEndpoint: String = DEFAULT_SPCLIENT_ENDPOINT
+
     private const val DEFAULT_GQL_ENDPOINT = "https://api-partner.spotify.com/pathfinder/v2/query"
     private const val DEFAULT_REST_ENDPOINT = "https://api.spotify.com/v1"
+    private const val DEFAULT_SPCLIENT_ENDPOINT = "https://spclient.wg.spotify.com"
     private const val HOME = "b15801631eddd11480e2ffff75f2e7e68678c3f2fa4e9893829ee6b7dff1ff0b"
     private const val GET_ALBUM = "0b6ce3511e1b02e4a40fa95440f992acbe85080eb308af9194322d708fc1914f"
     private const val ARTIST_OVERVIEW = "eafb1620d783ece118e72fbfede2b0064483e029d3c1aafafa1c2de0e25a89e7"
@@ -340,6 +344,52 @@ object SpotifyLibrary {
         withAuthRetry { headers ->
             val root = restGet("$restEndpoint/tracks/$cleanId", headers)
             parseRestTrack(root)
+        }
+    }
+
+    /**
+     * Fetches synced/unsynced lyrics for [trackId] from Spotify's `color-lyrics/v2` endpoint
+     * using the signed-in WebPlayer session (`sp_dc`). Returns null when not signed in or
+     * when Spotify reports no lyrics (HTTP 404).
+     */
+    suspend fun colorLyrics(trackId: String, imageUrl: String? = null): JsonObject? = withContext(Dispatchers.IO) {
+        val cleanId = trackId.trim()
+        if (cleanId.isEmpty() || auth == null) return@withContext null
+        val encodedId = java.net.URLEncoder.encode(cleanId, "UTF-8")
+        val urls = buildList {
+            if (!imageUrl.isNullOrBlank()) {
+                val encodedImage = java.net.URLEncoder.encode(imageUrl, "UTF-8")
+                add("$spclientEndpoint/color-lyrics/v2/track/$encodedId/image/$encodedImage?format=json&vocalRemoval=false&market=from_token")
+            }
+            add("$spclientEndpoint/color-lyrics/v2/track/$encodedId?format=json&vocalRemoval=false&market=from_token")
+        }
+        try {
+            withAuthRetry { headers ->
+                for (url in urls) {
+                    val request = Request.Builder()
+                        .url(url)
+                        .apply { headers.forEach { (name, value) -> header(name, value) } }
+                        .get()
+                        .build()
+                    val result = httpClientProvider().newCall(request).execute().use { response ->
+                        val payload = response.body?.string().orEmpty()
+                        when {
+                            response.isSuccessful -> payload
+                            response.code == 401 -> throw SpotifyApiException(401, "Spotify color-lyrics unauthorized")
+                            response.code == 404 -> null
+                            else -> null
+                        }
+                    }
+                    if (!result.isNullOrBlank()) {
+                        return@withAuthRetry json.parseToJsonElement(result).jsonObject
+                    }
+                }
+                null
+            }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            null
         }
     }
 
