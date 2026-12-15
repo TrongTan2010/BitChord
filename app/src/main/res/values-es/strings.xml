@@ -1754,4 +1754,16 @@
     <string name="checking_for_updates">Buscando actualizaciones…</string>
     <string name="up_to_date">Actualizado (v%1$s)</string>
     <string name="update_check_failed">No se pudo buscar actualizaciones. Toca para reintentar.</string>
+    <string name="mochy_fx_stage_title">Escenario espacial 2D/3D</string>
+    <string name="mochy_fx_stage_subtitle">Arrastra tu asiento frente a los altavoces virtuales con acústica de sombra</string>
+    <string name="mochy_fx_stage_head_shadow">Acústica de sombra</string>
+    <string name="mochy_fx_stage_drag_hint">Arrastra o toca para mover tu asiento</string>
+    <string name="mochy_fx_stage_center">Centro</string>
+    <string name="mochy_fx_stage_front_row">Primera fila</string>
+    <string name="mochy_fx_stage_studio_desk">Estudio</string>
+    <string name="mochy_fx_stage_back_hall">Fondo</string>
+    <string name="mochy_fx_stage_left_wing">Izquierda</string>
+    <string name="mochy_fx_stage_right_wing">Derecha</string>
+    <string name="provider_wait_timeout">Espera del proveedor</string>
+    <string name="provider_wait_timeout_subtitle">Tiempo de espera para fuentes Hi-Res/Lossless antes de cambiar</string>
 </resources>

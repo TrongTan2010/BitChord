@@ -1734,4 +1734,16 @@
     <string name="checking_for_updates">Güncellemeler denetleniyor…</string>
     <string name="up_to_date">Güncel (v%1$s)</string>
     <string name="update_check_failed">Güncellemeler denetlenemedi. Tekrar denemek için dokunun.</string>
+    <string name="mochy_fx_stage_title">2D/3D Spatial Stage</string>
+    <string name="mochy_fx_stage_subtitle">Drag your seat around virtual room speakers with head-shadow acoustics</string>
+    <string name="mochy_fx_stage_head_shadow">Head-shadow acoustics</string>
+    <string name="mochy_fx_stage_drag_hint">Drag or tap to move your seat</string>
+    <string name="mochy_fx_stage_center">Center</string>
+    <string name="mochy_fx_stage_front_row">Front Row</string>
+    <string name="mochy_fx_stage_studio_desk">Studio Desk</string>
+    <string name="mochy_fx_stage_back_hall">Back Hall</string>
+    <string name="mochy_fx_stage_left_wing">Left Wing</string>
+    <string name="mochy_fx_stage_right_wing">Right Wing</string>
+    <string name="provider_wait_timeout">Provider wait timeout</string>
+    <string name="provider_wait_timeout_subtitle">How long to wait for Hi-Res/Lossless providers before falling back</string>
 </resources>

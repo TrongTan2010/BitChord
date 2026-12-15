@@ -25,13 +25,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.music.bitchord.data.model.CatalogSource
+import com.music.bitchord.ui.haptics.Haptic
+import com.music.bitchord.ui.haptics.rememberHaptics
 
 /**
  * Quick 3-source switcher chips (**YT Music**, **SoundCloud**, **Spotify**) for Home.
@@ -71,7 +71,7 @@ fun CompactSourceSwitcherChips(
     contentPadding: PaddingValues = PaddingValues(horizontal = PAGE_GUTTER, vertical = 4.dp),
 ) {
     if (options.isEmpty()) return
-    val haptics = LocalHapticFeedback.current
+    val haptics = rememberHaptics()
     val scrollState = rememberScrollState()
     val light = MaterialTheme.colorScheme.surface.luminance() > 0.5f
 
@@ -122,7 +122,7 @@ fun CompactSourceSwitcherChips(
                     .border(0.75.dp, borderColor, CircleShape)
                     .clickable(role = Role.Tab) {
                         if (!active) {
-                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            haptics.play(Haptic.Select)
                             onSelect(index)
                         }
                     }

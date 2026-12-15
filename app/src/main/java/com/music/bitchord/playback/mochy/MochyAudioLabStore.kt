@@ -65,6 +65,9 @@ object MochyAudioLabStore {
     private val _audioFx = MutableStateFlow(MochyAudioFxSettings())
     val audioFx: StateFlow<MochyAudioFxSettings> = _audioFx.asStateFlow()
 
+    private val _spatialStage = MutableStateFlow(MochySpatialStageSettings())
+    val spatialStage: StateFlow<MochySpatialStageSettings> = _spatialStage.asStateFlow()
+
     // AutoEQ browser & measurement state
     private val _autoEqIndex = MutableStateFlow<AutoEqIndexState>(AutoEqIndexState.Idle)
     val autoEqIndex: StateFlow<AutoEqIndexState> = _autoEqIndex.asStateFlow()
@@ -90,6 +93,7 @@ object MochyAudioLabStore {
         _reverb.value = load<MochyReverbSettings>(p, "reverb") ?: MochyReverbSettings()
         _eightD.value = (load<MochyEightDSettings>(p, "eight_d") ?: MochyEightDSettings()).normalized()
         _audioFx.value = (load<MochyAudioFxSettings>(p, "audio_fx") ?: MochyAudioFxSettings()).normalized()
+        _spatialStage.value = (load<MochySpatialStageSettings>(p, "spatial_stage") ?: MochySpatialStageSettings()).normalized()
     }
 
     fun setEqualizerEnabled(enabled: Boolean) {
@@ -333,11 +337,23 @@ object MochyAudioLabStore {
         scheduleSave()
     }
 
+    fun updateSpatialStage(transform: (MochySpatialStageSettings) -> MochySpatialStageSettings) {
+        _spatialStage.update { transform(it).normalized() }
+        scheduleSave()
+    }
+
+    fun applySpatialStagePreset(presetId: String) {
+        val preset = MochySpatialStagePresets.All.firstOrNull { it.id == presetId } ?: return
+        _spatialStage.update { it.withPreset(preset).copy(enabled = true).normalized() }
+        scheduleSave()
+    }
+
     fun applyFxVibe(vibeId: String) {
         val vibe = MochyFxVibes.All.firstOrNull { it.id == vibeId } ?: return
         _audioFx.value = vibe.fx.normalized()
         _reverb.value = vibe.reverb
         _eightD.value = vibe.eightD.normalized()
+        _spatialStage.value = vibe.spatialStage.normalized()
         scheduleSave()
     }
 
@@ -430,6 +446,7 @@ object MochyAudioLabStore {
                 .putString("reverb", json.encodeToString(MochyReverbSettings.serializer(), _reverb.value))
                 .putString("eight_d", json.encodeToString(MochyEightDSettings.serializer(), _eightD.value))
                 .putString("audio_fx", json.encodeToString(MochyAudioFxSettings.serializer(), _audioFx.value))
+                .putString("spatial_stage", json.encodeToString(MochySpatialStageSettings.serializer(), _spatialStage.value))
                 .apply()
         }
     }

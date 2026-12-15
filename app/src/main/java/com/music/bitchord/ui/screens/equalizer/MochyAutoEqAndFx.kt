@@ -12,6 +12,8 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -52,13 +54,19 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -85,11 +93,14 @@ import com.music.bitchord.playback.mochy.MochyHeadphoneForm
 import com.music.bitchord.playback.mochy.MochyResponseCurve
 import com.music.bitchord.playback.mochy.MochyReverbPresets
 import com.music.bitchord.playback.mochy.MochyReverbSettings
+import com.music.bitchord.playback.mochy.MochySpatialStagePresets
+import com.music.bitchord.playback.mochy.MochySpatialStageSettings
 import com.music.bitchord.ui.components.IosSwitch
 import com.music.bitchord.ui.haptics.Haptic
 import com.music.bitchord.ui.haptics.rememberHaptics
 import kotlinx.coroutines.launch
 import java.util.Locale
+import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.roundToInt
@@ -668,6 +679,7 @@ internal fun MochyAudioFxSection(
     audioFx: MochyAudioFxSettings,
     reverb: MochyReverbSettings,
     eightD: MochyEightDSettings,
+    spatialStage: MochySpatialStageSettings,
     spatialAudio: Boolean,
     onSpatialChange: (Boolean) -> Unit,
 ) {
@@ -675,11 +687,13 @@ internal fun MochyAudioFxSection(
     val totalActive = audioFx.activeCount() +
         (if (reverb.enabled) 1 else 0) +
         (if (eightD.enabled) 1 else 0) +
+        (if (spatialStage.enabled) 1 else 0) +
         (if (spatialAudio) 1 else 0)
 
-    val matchedVibeId = remember(audioFx, reverb, eightD) {
+    val matchedVibeId = remember(audioFx, reverb, eightD, spatialStage) {
         MochyFxVibes.All.firstOrNull { v ->
             v.fx == audioFx && v.reverb.enabled == reverb.enabled && v.eightD == eightD &&
+                v.spatialStage.enabled == spatialStage.enabled &&
                 (!v.reverb.enabled || v.reverb.presetId == reverb.presetId)
         }?.id.orEmpty()
     }
@@ -1123,7 +1137,53 @@ internal fun MochyAudioFxSection(
 
     Spacer(Modifier.height(12.dp))
 
-    // 10. Spatial Audio quick switch
+    // 10. 2D/3D Acoustic Room Spatial Stage (ported from Mochy 10.3.0 SeatPanAudioProcessor + RoomSpatialStage)
+    FxExpandableCard(
+        title = stringResource(R.string.mochy_fx_stage_title),
+        subtitle = if (spatialStage.enabled) {
+            spatialStageStatusLabel(spatialStage)
+        } else {
+            stringResource(R.string.mochy_fx_stage_subtitle)
+        },
+        enabled = spatialStage.enabled,
+        onToggle = { on ->
+            haptics.play(if (on) Haptic.ToggleOn else Haptic.ToggleOff)
+            MochyAudioLabStore.updateSpatialStage { it.copy(enabled = on) }
+        },
+    ) {
+        MochyChipBar(
+            chips = MochySpatialStagePresets.All.map { Triple(it.id, spatialStagePresetLabel(it.id), null) },
+            selectedKey = spatialStage.presetId.orEmpty(),
+            enabled = true,
+            onSelect = { id ->
+                haptics.play(Haptic.Select)
+                MochyAudioLabStore.applySpatialStagePreset(id)
+            },
+        )
+        Spacer(Modifier.height(10.dp))
+        SpatialStagePad(
+            seatX = spatialStage.seatX,
+            depth = spatialStage.depth,
+            onMove = { newX, newDepth ->
+                MochyAudioLabStore.updateSpatialStage {
+                    it.copy(seatX = newX, depth = newDepth, presetId = null)
+                }
+            },
+        )
+        Spacer(Modifier.height(8.dp))
+        MochyLabeledSlider(
+            label = stringResource(R.string.mochy_fx_stage_head_shadow),
+            valueText = "${(spatialStage.headShadow * 100f).roundToInt()}%",
+            value = spatialStage.headShadow,
+            valueRange = 0f..1f,
+            enabled = true,
+            onValueChange = { v -> MochyAudioLabStore.updateSpatialStage { it.copy(headShadow = v, presetId = null) } },
+        )
+    }
+
+    Spacer(Modifier.height(12.dp))
+
+    // 11. Spatial Audio quick switch
     MochyLabCard(padding = 16.dp) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -1258,6 +1318,224 @@ private fun compressorPresetLabel(id: String): String = when (id) {
     "gentle" -> stringResource(R.string.mochy_fx_comp_gentle)
     "punchy" -> stringResource(R.string.mochy_fx_comp_punchy)
     else -> stringResource(R.string.mochy_fx_comp_night)
+}
+
+@Composable
+private fun SpatialStagePad(
+    seatX: Float,
+    depth: Float,
+    onMove: (seatX: Float, depth: Float) -> Unit,
+) {
+    val haptics = rememberHaptics()
+    val primary = MaterialTheme.colorScheme.primary
+    val surfaceColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.25f)
+    val outlineColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
+    val onSurface = MaterialTheme.colorScheme.onSurface
+    var snappedCenter by remember { mutableStateOf(abs(seatX) < 0.05f) }
+
+    fun updateFromOffset(offset: Offset, size: Size) {
+        val padX = size.width * 0.14f
+        val topY = size.height * 0.22f
+        val bottomY = size.height * 0.88f
+        val rawX = (((offset.x - padX) / (size.width - padX * 2f)).coerceIn(0f, 1f) * 2f) - 1f
+        val rawDepth = 1f - (((offset.y - topY) / (bottomY - topY)).coerceIn(0f, 1f) * 2f)
+        val magneticX = if (abs(rawX) < 0.06f) 0f else rawX
+        val nowCenter = magneticX == 0f
+        if (nowCenter && !snappedCenter) {
+            haptics.play(Haptic.Tick)
+        }
+        snappedCenter = nowCenter
+        onMove(magneticX, rawDepth)
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(188.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .background(surfaceColor)
+            .border(0.75.dp, outlineColor, RoundedCornerShape(16.dp))
+            .pointerInput(Unit) {
+                detectTapGestures { pos ->
+                    haptics.play(Haptic.Select)
+                    updateFromOffset(pos, Size(size.width.toFloat(), size.height.toFloat()))
+                }
+            }
+            .pointerInput(Unit) {
+                detectDragGestures(
+                    onDragStart = { pos ->
+                        haptics.play(Haptic.Tick)
+                        updateFromOffset(pos, Size(size.width.toFloat(), size.height.toFloat()))
+                    },
+                ) { change, _ ->
+                    change.consume()
+                    updateFromOffset(change.position, Size(size.width.toFloat(), size.height.toFloat()))
+                }
+            },
+    ) {
+        Canvas(Modifier.fillMaxSize()) {
+            val w = size.width
+            val h = size.height
+            val frontLeft = Offset(w * 0.20f, h * 0.17f)
+            val frontRight = Offset(w * 0.80f, h * 0.17f)
+            val backLeft = Offset(w * 0.07f, h * 0.90f)
+            val backRight = Offset(w * 0.93f, h * 0.90f)
+
+            // Perspective 3D acoustic room floor trapezoid
+            val floorPath = Path().apply {
+                moveTo(frontLeft.x, frontLeft.y)
+                lineTo(frontRight.x, frontRight.y)
+                lineTo(backRight.x, backRight.y)
+                lineTo(backLeft.x, backLeft.y)
+                close()
+            }
+            drawPath(
+                path = floorPath,
+                brush = Brush.verticalGradient(
+                    colors = listOf(primary.copy(alpha = 0.14f), Color.Transparent),
+                    startY = frontLeft.y,
+                    endY = backLeft.y,
+                ),
+            )
+            drawPath(path = floorPath, color = outlineColor, style = Stroke(width = 1.2.dp.toPx()))
+
+            // Perspective depth rows + center axis
+            for (row in 1..3) {
+                val t = row / 4f
+                val y = frontLeft.y + (backLeft.y - frontLeft.y) * t
+                val lx = frontLeft.x + (backLeft.x - frontLeft.x) * t
+                val rx = frontRight.x + (backRight.x - frontRight.x) * t
+                drawLine(
+                    color = outlineColor.copy(alpha = 0.45f),
+                    start = Offset(lx, y),
+                    end = Offset(rx, y),
+                    strokeWidth = 0.8.dp.toPx(),
+                )
+            }
+            drawLine(
+                color = outlineColor.copy(alpha = 0.5f),
+                start = Offset(w * 0.5f, frontLeft.y),
+                end = Offset(w * 0.5f, backLeft.y),
+                strokeWidth = 0.9.dp.toPx(),
+                pathEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 8f)),
+            )
+
+            // Acoustic wavefront arcs radiating from front stage speakers
+            val stageCenter = Offset(w * 0.5f, frontLeft.y)
+            for (ring in 1..3) {
+                val radius = w * (0.14f * ring)
+                drawArc(
+                    color = primary.copy(alpha = 0.24f - ring * 0.05f),
+                    startAngle = 20f,
+                    sweepAngle = 140f,
+                    useCenter = false,
+                    topLeft = Offset(stageCenter.x - radius, stageCenter.y - radius * 0.45f),
+                    size = Size(radius * 2f, radius * 1.45f),
+                    style = Stroke(width = 1.2.dp.toPx(), cap = StrokeCap.Round),
+                )
+            }
+
+            // Virtual Left & Right Speakers at the front of the room
+            val speakerW = 22.dp.toPx()
+            val speakerH = 10.dp.toPx()
+            val leftSpeaker = Offset(w * 0.27f, h * 0.14f)
+            val rightSpeaker = Offset(w * 0.73f, h * 0.14f)
+            listOf(leftSpeaker, rightSpeaker).forEach { sp ->
+                drawRoundRect(
+                    color = primary.copy(alpha = 0.85f),
+                    topLeft = Offset(sp.x - speakerW / 2f, sp.y - speakerH / 2f),
+                    size = Size(speakerW, speakerH),
+                    cornerRadius = CornerRadius(4.dp.toPx(), 4.dp.toPx()),
+                )
+            }
+
+            // Compute listener seat position in perspective coordinates
+            val depthFrac = ((1f - depth) * 0.5f).coerceIn(0f, 1f)
+            val seatY = (h * 0.22f) + (h * 0.88f - h * 0.22f) * depthFrac
+            val rowLeft = frontLeft.x + (backLeft.x - frontLeft.x) * depthFrac
+            val rowRight = frontRight.x + (backRight.x - frontRight.x) * depthFrac
+            val seatCenterX = (rowLeft + rowRight) * 0.5f + seatX * ((rowRight - rowLeft) * 0.42f)
+            val seatPos = Offset(seatCenterX, seatY)
+
+            // Acoustic sightlines from both speakers to the listener
+            drawLine(
+                color = primary.copy(alpha = 0.35f),
+                start = leftSpeaker,
+                end = seatPos,
+                strokeWidth = 1.2.dp.toPx(),
+            )
+            drawLine(
+                color = primary.copy(alpha = 0.35f),
+                start = rightSpeaker,
+                end = seatPos,
+                strokeWidth = 1.2.dp.toPx(),
+            )
+
+            // Glowing listener avatar dot
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(primary.copy(alpha = 0.48f), Color.Transparent),
+                    center = seatPos,
+                    radius = 24.dp.toPx(),
+                ),
+                radius = 24.dp.toPx(),
+                center = seatPos,
+            )
+            drawCircle(
+                color = primary,
+                radius = 10.dp.toPx(),
+                center = seatPos,
+            )
+            drawCircle(
+                color = onSurface,
+                radius = 3.5.dp.toPx(),
+                center = seatPos,
+            )
+        }
+
+        // Front / Back room labels
+        Text(
+            text = "L · STAGE · R",
+            style = MaterialTheme.typography.labelSmall,
+            color = primary.copy(alpha = 0.85f),
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .padding(top = 6.dp),
+        )
+        Text(
+            text = stringResource(R.string.mochy_fx_stage_drag_hint),
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f),
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(bottom = 6.dp),
+        )
+    }
+}
+
+private fun spatialStageStatusLabel(stage: MochySpatialStageSettings): String {
+    val lr = when {
+        abs(stage.seatX) < 0.08f -> "Center"
+        stage.seatX < 0f -> "L ${(-stage.seatX * 100f).roundToInt()}%"
+        else -> "R ${(stage.seatX * 100f).roundToInt()}%"
+    }
+    val fb = when {
+        stage.depth >= 0.45f -> "Front"
+        stage.depth <= -0.45f -> "Back"
+        else -> "Mid"
+    }
+    return "$lr · $fb"
+}
+
+@Composable
+private fun spatialStagePresetLabel(id: String): String = when (id) {
+    "front_row" -> stringResource(R.string.mochy_fx_stage_front_row)
+    "studio_desk" -> stringResource(R.string.mochy_fx_stage_studio_desk)
+    "back_hall" -> stringResource(R.string.mochy_fx_stage_back_hall)
+    "left_balcony" -> stringResource(R.string.mochy_fx_stage_left_wing)
+    "right_balcony" -> stringResource(R.string.mochy_fx_stage_right_wing)
+    else -> stringResource(R.string.mochy_fx_stage_center)
 }
 
 @Composable

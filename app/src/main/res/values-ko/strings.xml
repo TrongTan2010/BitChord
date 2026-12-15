@@ -1624,4 +1624,16 @@
     <string name="checking_for_updates">업데이트 확인 중…</string>
     <string name="up_to_date">최신 버전입니다 (v%1$s)</string>
     <string name="update_check_failed">업데이트를 확인할 수 없습니다. 탭하여 다시 시도하세요.</string>
+    <string name="mochy_fx_stage_title">2D/3D 공간 스테이지</string>
+    <string name="mochy_fx_stage_subtitle">가상 스피커 주변에서 청취 위치를 드래그해 조절합니다</string>
+    <string name="mochy_fx_stage_head_shadow">음향 섀도우 효과</string>
+    <string name="mochy_fx_stage_drag_hint">드래그하거나 탭해 좌석 이동</string>
+    <string name="mochy_fx_stage_center">중앙</string>
+    <string name="mochy_fx_stage_front_row">맨 앞줄</string>
+    <string name="mochy_fx_stage_studio_desk">스튜디오</string>
+    <string name="mochy_fx_stage_back_hall">뒷줄</string>
+    <string name="mochy_fx_stage_left_wing">왼쪽</string>
+    <string name="mochy_fx_stage_right_wing">오른쪽</string>
+    <string name="provider_wait_timeout">소스 대기 시간</string>
+    <string name="provider_wait_timeout_subtitle">Hi-Res/Lossless 소스를 기다린 후 대체 재생할 시간</string>
 </resources>

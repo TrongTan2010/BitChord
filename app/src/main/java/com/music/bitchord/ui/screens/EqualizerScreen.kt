@@ -116,6 +116,7 @@ fun EqualizerScreen(
     val audioFx by MochyAudioLabStore.audioFx.collectAsStateWithLifecycle()
     val reverb by MochyAudioLabStore.reverb.collectAsStateWithLifecycle()
     val eightD by MochyAudioLabStore.eightD.collectAsStateWithLifecycle()
+    val spatialStage by MochyAudioLabStore.spatialStage.collectAsStateWithLifecycle()
 
     val haptics = rememberHaptics()
 
@@ -279,6 +280,7 @@ fun EqualizerScreen(
                                 audioFx = audioFx,
                                 reverb = reverb,
                                 eightD = eightD,
+                                spatialStage = spatialStage,
                                 spatialAudio = spatialAudio,
                                 onSpatialChange = { AppSettings.setSpatialAudio(it) },
                             )

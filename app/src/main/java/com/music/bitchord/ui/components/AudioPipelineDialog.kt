@@ -189,6 +189,7 @@ fun AudioPipelineDialog(
     val mochyAudioFx by com.music.bitchord.playback.mochy.MochyAudioLabStore.audioFx.collectAsStateWithLifecycle()
     val mochyReverb by com.music.bitchord.playback.mochy.MochyAudioLabStore.reverb.collectAsStateWithLifecycle()
     val mochyEightD by com.music.bitchord.playback.mochy.MochyAudioLabStore.eightD.collectAsStateWithLifecycle()
+    val mochySpatialStage by com.music.bitchord.playback.mochy.MochyAudioLabStore.spatialStage.collectAsStateWithLifecycle()
     val spatialAudio by AppSettings.spatialAudio.collectAsStateWithLifecycle()
     val loudnessNormalization by AppSettings.loudnessNormalization.collectAsStateWithLifecycle()
 
@@ -416,7 +417,7 @@ fun AudioPipelineDialog(
             } else {
                 "Flat"
             }
-            val mochyFxActive = mochyAudioFx.hasAnyEnabled() || mochyReverb.enabled || mochyEightD.enabled
+            val mochyFxActive = mochyAudioFx.hasAnyEnabled() || mochyReverb.enabled || mochyEightD.enabled || mochySpatialStage.enabled
             val stereoExpandText = when {
                 mochyAudioFx.monoOutput -> "Mono"
                 mochyAudioFx.stereoWidthEnabled -> "${(mochyAudioFx.stereoWidth * 100f).toInt()}%"

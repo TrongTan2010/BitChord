@@ -82,6 +82,7 @@ import com.music.bitchord.playback.mochy.MochyAudioLabStore
 import com.music.bitchord.playback.mochy.MochyEightDProcessor
 import com.music.bitchord.playback.mochy.MochyParametricEqProcessor
 import com.music.bitchord.playback.mochy.MochyReverbProcessor
+import com.music.bitchord.playback.mochy.MochySeatStageProcessor
 import com.music.bitchord.playback.cast.CastController
 import com.music.bitchord.playback.cast.CastPlayback
 import com.music.bitchord.playback.cast.CastSink
@@ -688,6 +689,8 @@ class PlaybackService : MediaLibraryService() {
     private val reverbProcessorB = MochyReverbProcessor()
     private val eightDProcessorA = MochyEightDProcessor()
     private val eightDProcessorB = MochyEightDProcessor()
+    private val seatStageProcessorA = MochySeatStageProcessor()
+    private val seatStageProcessorB = MochySeatStageProcessor()
     private val transitionFilterA = TransitionFilterProcessor()
     private val transitionFilterB = TransitionFilterProcessor()
 
@@ -1937,6 +1940,7 @@ class PlaybackService : MediaLibraryService() {
             audioFxProcessorA,
             reverbProcessorA,
             eightDProcessorA,
+            seatStageProcessorA,
             transitionFilterA,
             loudnessA,
             ownsSession = true,
@@ -1948,6 +1952,7 @@ class PlaybackService : MediaLibraryService() {
             audioFxProcessorB,
             reverbProcessorB,
             eightDProcessorB,
+            seatStageProcessorB,
             transitionFilterB,
             loudnessB,
             ownsSession = false,
@@ -4232,11 +4237,12 @@ class PlaybackService : MediaLibraryService() {
         audioFx: MochyAudioFxProcessor,
         reverb: MochyReverbProcessor,
         eightD: MochyEightDProcessor,
+        seatStage: MochySeatStageProcessor,
         filter: TransitionFilterProcessor,
         loudness: LoudnessProcessor,
         ownsSession: Boolean,
     ): ExoPlayer = ExoPlayer.Builder(this)
-        .setRenderersFactory(silenceSkippingRenderers(spatial, equalizer, parametricEq, audioFx, reverb, eightD, filter, loudness))
+        .setRenderersFactory(silenceSkippingRenderers(spatial, equalizer, parametricEq, audioFx, reverb, eightD, seatStage, filter, loudness))
         .setMediaSourceFactory(requireNotNull(mediaSourceFactory))
         .setLoadControl(farBufferingLoadControl())
         .setAudioAttributes(AUDIO_ATTRIBUTES, /* handleAudioFocus = */ ownsSession)
@@ -5779,28 +5785,71 @@ class PlaybackService : MediaLibraryService() {
             val previousFormat = NerdStats.declaredFormat(mediaId)
             swappingMediaId = mediaId
             swapCutAt = SystemClock.elapsedRealtime()
+            val targetVolume = player.volume
+            val shouldRamp = targetVolume > 0.05f &&
+                player.isPlaying &&
+                crossfade?.isTransitioning() != true
             val upgradedMetadata = now.item.mediaMetadata.buildUpon()
                 .setExtras(Bundle(now.item.mediaMetadata.extras ?: Bundle()).apply {
                     putBoolean(EXTRA_QUALITY_UPGRADED, true)
                 })
                 .build()
-            player.replaceMediaItem(
-                player.currentMediaItemIndex,
-                now.item.buildUpon()
-                    .setUri(upgradedUri)
-                    .setMediaMetadata(upgradedMetadata)
-                    .withResolvedStreamType(stream.url)
-                    .build(),
-            )
-            val upgradedSourceName = stream.sourceConfigId?.let { SourceRegistry.config(it)?.displayName }
-                ?: "Upgrade"
-            NerdStats.onSourceStream(mediaId, stream.format, upgradedSourceName)
-            NerdStats.recordSource(mediaId, upgradedSourceName)
-            player.seekTo(player.currentMediaItemIndex, now.position)
-            player.prepare()
-            QualityUpgrade.unshelve(mediaId)
-            TrackLog.d("BitChord", "upgraded to ${stream.format.summary} at ${now.position}ms ($upgradedSourceName)")
-            watchUpgrade(mediaId, now.uri, now.position, now.duration, previousFormat)
+            val upgradedItem = now.item.buildUpon()
+                .setUri(upgradedUri)
+                .setMediaMetadata(upgradedMetadata)
+                .withResolvedStreamType(stream.url)
+                .build()
+
+            // Smooth cosine fade-out -> time-compensated swap -> cosine fade-in
+            // (inspired by Mochy 10.3.0's Opus-to-FLAC fade) so upgrading mid-track
+            // never pops or abruptly cuts the vocal.
+            try {
+                if (shouldRamp) {
+                    val steps = 6
+                    val stepMs = 15L
+                    for (i in 1..steps) {
+                        val frac = i.toFloat() / steps.toFloat()
+                        val gain = (0.5 * (1.0 + kotlin.math.cos(Math.PI * frac))).toFloat()
+                        player.volume = (targetVolume * gain).coerceAtLeast(0f)
+                        delay(stepMs)
+                    }
+                }
+                val liveNow = swapPointFor(mediaId) ?: now
+                val swapStartedAt = SystemClock.elapsedRealtime()
+                player.replaceMediaItem(player.currentMediaItemIndex, upgradedItem)
+                val upgradedSourceName = stream.sourceConfigId?.let { SourceRegistry.config(it)?.displayName }
+                    ?: "Upgrade"
+                NerdStats.onSourceStream(mediaId, stream.format, upgradedSourceName)
+                NerdStats.recordSource(mediaId, upgradedSourceName)
+                val compensatedPos = (liveNow.position + (SystemClock.elapsedRealtime() - swapStartedAt))
+                    .let { pos -> if (liveNow.duration > 0) pos.coerceAtMost((liveNow.duration - 250L).coerceAtLeast(0L)) else pos }
+                player.seekTo(player.currentMediaItemIndex, compensatedPos)
+                player.prepare()
+                QualityUpgrade.unshelve(mediaId)
+                TrackLog.d("BitChord", "upgraded to ${stream.format.summary} at ${compensatedPos}ms ($upgradedSourceName)")
+                watchUpgrade(mediaId, liveNow.uri, compensatedPos, liveNow.duration, previousFormat)
+
+                if (shouldRamp) {
+                    // Wait briefly for the pre-buffered upgraded stream to reach STATE_READY
+                    // before ramping back up so the fade-in covers actual audio.
+                    val waitEnd = SystemClock.elapsedRealtime() + 450L
+                    while (player.playbackState == Player.STATE_BUFFERING && SystemClock.elapsedRealtime() < waitEnd) {
+                        delay(20L)
+                    }
+                    val steps = 9
+                    val stepMs = 20L
+                    for (i in 1..steps) {
+                        val frac = i.toFloat() / steps.toFloat()
+                        val gain = (0.5 * (1.0 - kotlin.math.cos(Math.PI * frac))).toFloat()
+                        player.volume = (targetVolume * gain).coerceIn(0f, targetVolume)
+                        delay(stepMs)
+                    }
+                }
+            } finally {
+                if (shouldRamp && crossfade?.isTransitioning() != true) {
+                    player.volume = targetVolume
+                }
+            }
             if (QualityUpgrade.continueAfterLossySwap(mediaId)) {
                 // The immediate JioSaavn improvement stays audible while a
                 // slower lossless source is checked against its higher-quality
@@ -5963,9 +6012,11 @@ class PlaybackService : MediaLibraryService() {
                 prepare()
             }
         }
+        val auditionTimeoutMs = (AppSettings.providerWaitSeconds.value * 2_500L)
+            .coerceIn(10_000L, UPGRADE_AUDITION_MS)
         val warmedThrough: Long?
         try {
-            warmedThrough = withTimeoutOrNull(UPGRADE_AUDITION_MS) {
+            warmedThrough = withTimeoutOrNull(auditionTimeoutMs) {
                 while (true) {
                     val verdict = withContext(Dispatchers.Main) {
                         auditionVerdict(audition, at.duration, stream, meter.bytes.get())
@@ -7648,6 +7699,7 @@ class PlaybackService : MediaLibraryService() {
         audioFx: MochyAudioFxProcessor,
         reverb: MochyReverbProcessor,
         eightD: MochyEightDProcessor,
+        seatStage: MochySeatStageProcessor,
         transition: TransitionFilterProcessor,
         loudness: LoudnessProcessor,
     ) = object : FfmpegFallbackRenderersFactory(this) {
@@ -7739,6 +7791,7 @@ class PlaybackService : MediaLibraryService() {
                 audioFx = audioFx,
                 reverb = reverb,
                 eightD = eightD,
+                seatStage = seatStage,
             )
             val precision = PrecisionAudioSink(
                 delegate = defaultSink,
@@ -7997,6 +8050,7 @@ class PlaybackService : MediaLibraryService() {
             audioFxProcessorA,
             reverbProcessorA,
             eightDProcessorA,
+            seatStageProcessorA,
             transitionFilterA,
             loudnessA,
             ownsSession = true,
@@ -8008,6 +8062,7 @@ class PlaybackService : MediaLibraryService() {
             audioFxProcessorB,
             reverbProcessorB,
             eightDProcessorB,
+            seatStageProcessorB,
             transitionFilterB,
             loudnessB,
             ownsSession = false,
@@ -8250,7 +8305,8 @@ class PlaybackService : MediaLibraryService() {
                 MochyAudioLabStore.reverb,
                 MochyAudioLabStore.eightD,
                 MochyAudioLabStore.audioFx,
-            ) { _, _, _ -> Unit }.collect { applyMochyFx() }
+                MochyAudioLabStore.spatialStage,
+            ) { _, _, _, _ -> Unit }.collect { applyMochyFx() }
         }
     }
 
@@ -8315,6 +8371,10 @@ class PlaybackService : MediaLibraryService() {
         val eightD = MochyAudioLabStore.eightD.value
         eightDProcessorA.settings = eightD
         eightDProcessorB.settings = eightD
+
+        val stage = MochyAudioLabStore.spatialStage.value
+        seatStageProcessorA.settings = stage
+        seatStageProcessorB.settings = stage
     }
 
     /**

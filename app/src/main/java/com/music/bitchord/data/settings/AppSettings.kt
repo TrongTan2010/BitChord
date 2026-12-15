@@ -212,6 +212,9 @@ object AppSettings {
     /** Allowed duration difference when replacing a playing stream with one from a source. */
     val upgradeLengthSlackSeconds = MutableStateFlow(DEFAULT_UPGRADE_LENGTH_SLACK_SECONDS)
 
+    /** How long BitChord waits for a Hi-Res/Lossless source before falling back (Mochy 10.3.0). */
+    val providerWaitSeconds = MutableStateFlow(DEFAULT_PROVIDER_WAIT_SECONDS)
+
     /**
      * What a saved file should be, answered on its own terms.
      *
@@ -1070,6 +1073,10 @@ object AppSettings {
             KEY_UPGRADE_LENGTH_SLACK_SECONDS,
             DEFAULT_UPGRADE_LENGTH_SLACK_SECONDS,
         ).coerceIn(MIN_UPGRADE_LENGTH_SLACK_SECONDS, MAX_UPGRADE_LENGTH_SLACK_SECONDS)
+        providerWaitSeconds.value = prefs.getInt(
+            KEY_PROVIDER_WAIT_SECONDS,
+            DEFAULT_PROVIDER_WAIT_SECONDS,
+        ).coerceIn(MIN_PROVIDER_WAIT_SECONDS, MAX_PROVIDER_WAIT_SECONDS)
         migrateDownloadQuality()
         downloadQuality.value = readDownloadQuality()
         wifiOnlyDownloads.value = prefs.getBoolean(KEY_WIFI_ONLY_DOWNLOADS, true)
@@ -1407,6 +1414,15 @@ object AppSettings {
         )
         upgradeLengthSlackSeconds.value = normalized
         prefs.edit().putInt(KEY_UPGRADE_LENGTH_SLACK_SECONDS, normalized).apply()
+    }
+
+    fun setProviderWaitSeconds(value: Int) {
+        val normalized = value.coerceIn(
+            MIN_PROVIDER_WAIT_SECONDS,
+            MAX_PROVIDER_WAIT_SECONDS,
+        )
+        providerWaitSeconds.value = normalized
+        prefs.edit().putInt(KEY_PROVIDER_WAIT_SECONDS, normalized).apply()
     }
 
     fun setDownloadQuality(value: DownloadQuality) {
@@ -2530,6 +2546,10 @@ object AppSettings {
     const val MIN_UPGRADE_LENGTH_SLACK_SECONDS = 0
     const val MAX_UPGRADE_LENGTH_SLACK_SECONDS = 10
 
+    const val DEFAULT_PROVIDER_WAIT_SECONDS = 6
+    const val MIN_PROVIDER_WAIT_SECONDS = 2
+    const val MAX_PROVIDER_WAIT_SECONDS = 15
+
     private const val DEFAULT_PERFORMANCE_REFRESH_RATE = 120
 
     private fun normalizePerformanceRefreshRate(value: Int): Int =
@@ -2542,6 +2562,7 @@ object AppSettings {
     private const val KEY_QUALITY_WIFI = "audio_quality_wifi"
     private const val KEY_QUALITY_CELLULAR = "audio_quality_cellular"
     private const val KEY_UPGRADE_LENGTH_SLACK_SECONDS = "upgrade_length_slack_seconds"
+    private const val KEY_PROVIDER_WAIT_SECONDS = "provider_wait_seconds"
     private const val KEY_QUALITY_DOWNLOAD = "audio_quality_download"
     private const val KEY_WIFI_ONLY_DOWNLOADS = "wifi_only_downloads"
     private const val KEY_EXPORT_DOWNLOADS = "export_downloads"

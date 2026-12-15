@@ -1777,4 +1777,16 @@
     <string name="checking_for_updates">Suche nach Updates…</string>
     <string name="up_to_date">Aktuell (v%1$s)</string>
     <string name="update_check_failed">Update-Prüfung fehlgeschlagen. Tippen zum Wiederholen.</string>
+    <string name="mochy_fx_stage_title">2D/3D-Raumbühne</string>
+    <string name="mochy_fx_stage_subtitle">Verschiebe deinen Sitzplatz vor virtuellen Lautsprechern mit Kopfschatten-Akustik</string>
+    <string name="mochy_fx_stage_head_shadow">Kopfschatten-Akustik</string>
+    <string name="mochy_fx_stage_drag_hint">Ziehen oder tippen, um den Platz zu wechseln</string>
+    <string name="mochy_fx_stage_center">Mitte</string>
+    <string name="mochy_fx_stage_front_row">Erste Reihe</string>
+    <string name="mochy_fx_stage_studio_desk">Studiotisch</string>
+    <string name="mochy_fx_stage_back_hall">Saal hinten</string>
+    <string name="mochy_fx_stage_left_wing">Links</string>
+    <string name="mochy_fx_stage_right_wing">Rechts</string>
+    <string name="provider_wait_timeout">Anbieter-Wartezeit</string>
+    <string name="provider_wait_timeout_subtitle">Wartezeit auf Hi-Res/Lossless-Quellen vor dem Wechsel</string>
 </resources>

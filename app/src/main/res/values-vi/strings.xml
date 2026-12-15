@@ -1688,4 +1688,16 @@
     <string name="checking_for_updates">Đang kiểm tra bản cập nhật…</string>
     <string name="up_to_date">Đang dùng bản mới nhất (v%1$s)</string>
     <string name="update_check_failed">Không thể kiểm tra cập nhật. Nhấn để thử lại.</string>
+    <string name="mochy_fx_stage_title">Sân khấu không gian 2D/3D</string>
+    <string name="mochy_fx_stage_subtitle">Kéo vị trí ngồi quanh loa phòng với hiệu ứng đổ bóng âm học</string>
+    <string name="mochy_fx_stage_head_shadow">Độ đổ bóng âm học (Head-shadow)</string>
+    <string name="mochy_fx_stage_drag_hint">Kéo hoặc chạm để di chuyển vị trí ngồi</string>
+    <string name="mochy_fx_stage_center">Trung tâm</string>
+    <string name="mochy_fx_stage_front_row">Hàng đầu</string>
+    <string name="mochy_fx_stage_studio_desk">Bàn phòng thu</string>
+    <string name="mochy_fx_stage_back_hall">Cuối khán phòng</string>
+    <string name="mochy_fx_stage_left_wing">Cánh trái</string>
+    <string name="mochy_fx_stage_right_wing">Cánh phải</string>
+    <string name="provider_wait_timeout">Thời gian chờ nguồn phát</string>
+    <string name="provider_wait_timeout_subtitle">Thời gian chờ nguồn Hi-Res/Lossless phản hồi trước khi chuyển dự phòng</string>
 </resources>

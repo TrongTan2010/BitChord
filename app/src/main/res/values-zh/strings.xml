@@ -1748,4 +1748,16 @@
     <string name="checking_for_updates">正在检查更新…</string>
     <string name="up_to_date">已是最新版本 (v%1$s)</string>
     <string name="update_check_failed">无法检查更新，点击重试。</string>
+    <string name="mochy_fx_stage_title">2D/3D 空间声场</string>
+    <string name="mochy_fx_stage_subtitle">拖动聆听位置以调整虚拟扬声器声场与头影声学效果</string>
+    <string name="mochy_fx_stage_head_shadow">头影声学</string>
+    <string name="mochy_fx_stage_drag_hint">拖动或点击以移动聆听位置</string>
+    <string name="mochy_fx_stage_center">居中</string>
+    <string name="mochy_fx_stage_front_row">前排</string>
+    <string name="mochy_fx_stage_studio_desk">录音室</string>
+    <string name="mochy_fx_stage_back_hall">后排大厅</string>
+    <string name="mochy_fx_stage_left_wing">左侧</string>
+    <string name="mochy_fx_stage_right_wing">右侧</string>
+    <string name="provider_wait_timeout">音源等待超时</string>
+    <string name="provider_wait_timeout_subtitle">回退前等待无损/Hi-Res 音源响应的时间</string>
 </resources>

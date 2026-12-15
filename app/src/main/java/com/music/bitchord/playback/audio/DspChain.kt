@@ -10,6 +10,7 @@ import com.music.bitchord.playback.mochy.MochyAudioFxProcessor
 import com.music.bitchord.playback.mochy.MochyEightDProcessor
 import com.music.bitchord.playback.mochy.MochyParametricEqProcessor
 import com.music.bitchord.playback.mochy.MochyReverbProcessor
+import com.music.bitchord.playback.mochy.MochySeatStageProcessor
 
 /**
  * Composite DSP chain executing BitChord's custom audio processors in their canonical sequence:
@@ -45,6 +46,7 @@ class DspChain(
     val audioFx: MochyAudioFxProcessor = MochyAudioFxProcessor(),
     val reverb: MochyReverbProcessor = MochyReverbProcessor(),
     val eightD: MochyEightDProcessor = MochyEightDProcessor(),
+    val seatStage: MochySeatStageProcessor = MochySeatStageProcessor(),
 ) : FloatAudioProcessor {
 
     private var currentSampleRate: Int = 0
@@ -58,6 +60,7 @@ class DspChain(
         audioFx.configure(sampleRate, channelCount)
         reverb.configure(sampleRate, channelCount)
         eightD.configure(sampleRate, channelCount)
+        seatStage.configure(sampleRate, channelCount)
         transition.configure(sampleRate, channelCount)
         loudness.configure(sampleRate, channelCount)
     }
@@ -79,7 +82,7 @@ class DspChain(
                     val sr = currentSampleRate
                     val spatialOn = spatial.enabled
                     val eqOn = equalizer.isEnabled || parametricEq.isEnabled
-                    val fxOn = audioFx.isShaping || reverb.isShaping || eightD.isShaping
+                    val fxOn = audioFx.isShaping || reverb.isShaping || eightD.isShaping || seatStage.isShaping
                     val transitionOn = transition.isFiltering
                     Log.d(
                         TAG,
@@ -97,6 +100,7 @@ class DspChain(
         audioFx.process(block)
         reverb.process(block)
         eightD.process(block)
+        seatStage.process(block)
         transition.process(block)
         // The equaliser leaves its overs in place for the stages after it to
         // see; the loudness stage's limiter is what catches whatever survives.
@@ -104,7 +108,7 @@ class DspChain(
         // echo can all push the mix past full scale; keep the end-of-chain
         // limiter engaged for them too.
         loudness.holdLimiter = dspNeedsLimiter(
-            equalizerShaping = equalizer.isShaping || parametricEq.isShaping || audioFx.isShaping || reverb.isShaping || eightD.isShaping,
+            equalizerShaping = equalizer.isShaping || parametricEq.isShaping || audioFx.isShaping || reverb.isShaping || eightD.isShaping || seatStage.isShaping,
             spatialEnabled = spatial.enabled,
             transitionFiltering = transition.isFiltering,
             echoEngaged = transition.isEchoing,
@@ -121,6 +125,7 @@ class DspChain(
         audioFx.flush()
         reverb.flush()
         eightD.flush()
+        seatStage.flush()
         transition.flush()
         loudness.flush()
     }
@@ -133,6 +138,7 @@ class DspChain(
         audioFx.reset()
         reverb.reset()
         eightD.reset()
+        seatStage.reset()
         transition.reset()
         loudness.reset()
     }

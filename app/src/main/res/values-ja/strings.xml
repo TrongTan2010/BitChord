@@ -1749,4 +1749,16 @@
     <string name="checking_for_updates">アップデートを確認中…</string>
     <string name="up_to_date">最新です (v%1$s)</string>
     <string name="update_check_failed">アップデートの確認に失敗しました。タップして再試行。</string>
+    <string name="mochy_fx_stage_title">2D/3D 空間ステージ</string>
+    <string name="mochy_fx_stage_subtitle">仮想スピーカーに対するリスニング位置をドラッグで調整</string>
+    <string name="mochy_fx_stage_head_shadow">音響シャドウ効果</string>
+    <string name="mochy_fx_stage_drag_hint">ドラッグまたはタップで座席を移動</string>
+    <string name="mochy_fx_stage_center">中央</string>
+    <string name="mochy_fx_stage_front_row">最前列</string>
+    <string name="mochy_fx_stage_studio_desk">スタジオ</string>
+    <string name="mochy_fx_stage_back_hall">後列</string>
+    <string name="mochy_fx_stage_left_wing">左側</string>
+    <string name="mochy_fx_stage_right_wing">右側</string>
+    <string name="provider_wait_timeout">プロバイダー待機時間</string>
+    <string name="provider_wait_timeout_subtitle">Hi-Res/Lossless ソースの応答を待つ最大時間</string>
 </resources>

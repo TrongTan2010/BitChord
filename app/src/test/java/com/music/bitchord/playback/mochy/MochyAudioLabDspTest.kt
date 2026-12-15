@@ -318,4 +318,47 @@ class MochyAudioLabDspTest {
             assertTrue("Sample $i must be finite", comboBlock.samples[i].isFinite())
         }
     }
+
+    @Test
+    fun `seat stage processor bypasses bit-exactly when off and pans with head shadow when seated off-center`() {
+        val stage = MochySeatStageProcessor()
+        stage.configure(sampleRate, 2)
+        stage.settings = MochySpatialStageSettings(enabled = false)
+        stage.flush()
+
+        val bypassFrames = 128
+        val bypass = AudioBlock(channelCount = 2, capacityFrames = bypassFrames)
+        for (i in 0 until bypassFrames * 2) bypass.samples[i] = (i % 13) * 0.03125f
+        bypass.reset(bypassFrames)
+        stage.process(bypass)
+        assertFalse("Disabled spatial stage must not report shaping", stage.isShaping)
+        for (i in 0 until bypassFrames * 2) {
+            assertEquals("Disabled spatial stage must leave sample $i bit-exact", (i % 13) * 0.03125f, bypass.samples[i], 0f)
+        }
+
+        // Sit on the far left (-0.9): virtual stage shifts right, so right ear gets stronger signal
+        // and left ear is attenuated + shaded by head-shadow low-pass filter.
+        stage.settings = MochySpatialStageSettings(enabled = true, seatX = -0.9f, depth = 0.0f, headShadow = 1.0f)
+        val settleFrames = (sampleRate * 0.45f).toInt()
+        val leftSeat = AudioBlock(channelCount = 2, capacityFrames = settleFrames)
+        for (f in 0 until settleFrames) {
+            val s = (0.4f * sin(2.0 * PI * 6_000.0 * f / sampleRate)).toFloat()
+            leftSeat.samples[f * 2] = s
+            leftSeat.samples[f * 2 + 1] = s
+        }
+        leftSeat.reset(settleFrames)
+        stage.process(leftSeat)
+        assertTrue("Enabled spatial stage must report shaping", stage.isShaping)
+
+        var rmsL = 0.0
+        var rmsR = 0.0
+        val startMeasure = (sampleRate * 0.35f).toInt()
+        for (f in startMeasure until settleFrames) {
+            val l = leftSeat.samples[f * 2].toDouble()
+            val r = leftSeat.samples[f * 2 + 1].toDouble()
+            rmsL += l * l
+            rmsR += r * r
+        }
+        assertTrue("Seated on left must shift stage to right ear (rmsR=$rmsR vs rmsL=$rmsL)", rmsR > rmsL * 1.4)
+    }
 }

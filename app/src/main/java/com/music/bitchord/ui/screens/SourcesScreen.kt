@@ -131,6 +131,7 @@ fun SourcesScreen(
     val cellularQuality by AppSettings.audioQualityCellular.collectAsStateWithLifecycle()
     val metered by AppSettings.meteredConnection.collectAsStateWithLifecycle()
     val upgradeLengthSlackSeconds by AppSettings.upgradeLengthSlackSeconds.collectAsStateWithLifecycle()
+    val providerWaitSeconds by AppSettings.providerWaitSeconds.collectAsStateWithLifecycle()
     val webdavUrl by AppSettings.webdavUrl.collectAsStateWithLifecycle()
     val webdavUsername by AppSettings.webdavUsername.collectAsStateWithLifecycle()
     val webdavPassword by AppSettings.webdavPassword.collectAsStateWithLifecycle()
@@ -371,6 +372,20 @@ fun SourcesScreen(
                     AppSettings.MAX_UPGRADE_LENGTH_SLACK_SECONDS.toFloat(),
                 steps = AppSettings.MAX_UPGRADE_LENGTH_SLACK_SECONDS -
                     AppSettings.MIN_UPGRADE_LENGTH_SLACK_SECONDS - 1,
+            )
+            SliderRow(
+                icon = SfIcons.Clock,
+                title = stringResource(R.string.provider_wait_timeout),
+                subtitle = stringResource(R.string.provider_wait_timeout_subtitle),
+                value = stringResource(R.string.seconds_short, providerWaitSeconds),
+                sliderValue = providerWaitSeconds.toFloat(),
+                onSliderValue = {
+                    AppSettings.setProviderWaitSeconds(it.roundToInt())
+                },
+                valueRange = AppSettings.MIN_PROVIDER_WAIT_SECONDS.toFloat()..
+                    AppSettings.MAX_PROVIDER_WAIT_SECONDS.toFloat(),
+                steps = AppSettings.MAX_PROVIDER_WAIT_SECONDS -
+                    AppSettings.MIN_PROVIDER_WAIT_SECONDS - 1,
             )
         }
 

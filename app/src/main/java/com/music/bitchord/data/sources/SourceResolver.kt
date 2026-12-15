@@ -398,6 +398,7 @@ object SourceResolver {
                 driftSec = upgradeSlackSec(),
                 lengthLater = length?.let { pending -> { pending.await() } },
                 checkFileLength = true,
+                timeoutMs = AppSettings.providerWaitSeconds.value * 1_000L,
             )
         } finally {
             length?.cancel()
@@ -615,6 +616,7 @@ object SourceResolver {
             strictLength = true,
             requireSharedArtist = true,
             driftSec = upgradeSlackSec(),
+            timeoutMs = (AppSettings.providerWaitSeconds.value * 2_000L).coerceAtLeast(10_000L),
         ) { candidate, stream ->
             worthSwapping(stream.format, playing).also { worth ->
                 // Named rather than skipped silently. This is the one refusal

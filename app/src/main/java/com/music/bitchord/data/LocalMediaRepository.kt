@@ -18,6 +18,11 @@ import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.download.DownloadStore
 import com.music.bitchord.download.Downloads
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.Locale
@@ -78,7 +83,8 @@ object LocalMediaRepository {
     suspend fun getDownloadedSongs(context: Context): List<Song> = withContext(Dispatchers.IO) {
         val appDownloads = Downloads.getDownloadedSongs(context)
         val knownUris = appDownloads.mapNotNull { it.localUri }.toSet()
-        val extraSongs = mutableListOf<Song>()
+        data class PendingExtra(val uriStr: String, val name: String, val tags: ScannedTags)
+        val pendingExtras = mutableListOf<PendingExtra>()
 
         /** uri to what the media scanner read off that file. */
         val scanned = mutableMapOf<String, ScannedTags>()
@@ -121,7 +127,7 @@ object LocalMediaRepository {
                         )
                         scanned[contentUri] = tags
                         if (contentUri !in knownUris && isAudioFileName(name)) {
-                            extraSongs.add(buildSongFromUri(context, contentUri, name, tags))
+                            pendingExtras.add(PendingExtra(contentUri, name, tags))
                         }
                     }
                 }
@@ -138,9 +144,8 @@ object LocalMediaRepository {
                             val uriStr = Uri.fromFile(file).toString()
                             if (uriStr !in knownUris) {
                                 val modified = file.lastModified().takeIf { it > 0 }?.div(1_000)
-                                extraSongs.add(
-                                    buildSongFromUri(
-                                        context,
+                                pendingExtras.add(
+                                    PendingExtra(
                                         uriStr,
                                         file.name,
                                         ScannedTags(null, null, modified, modified),
@@ -152,6 +157,23 @@ object LocalMediaRepository {
                 }
             }
         }.onFailure { Log.w(TAG, "Failed scanning Music/BitChord directory: ${it.message}") }
+
+        // Read metadata 3 files at a time (ported from Mochy 10.3.0 PR #626): overlaps storage I/O
+        // without thrashing flash queues or holding too many embedded album covers in RAM at once.
+        val extraSongs = if (pendingExtras.size <= 1) {
+            pendingExtras.map { buildSongFromUri(context, it.uriStr, it.name, it.tags) }
+        } else {
+            val slots = Semaphore(PARALLEL_TAG_READS)
+            coroutineScope {
+                pendingExtras.map { entry ->
+                    async(Dispatchers.IO) {
+                        slots.withPermit {
+                            buildSongFromUri(context, entry.uriStr, entry.name, entry.tags)
+                        }
+                    }
+                }.awaitAll()
+            }
+        }
 
         val filled = appDownloads.map { song ->
             val uri = song.localUri ?: return@map song
@@ -597,6 +619,7 @@ object LocalMediaRepository {
     }
 
     private const val EMBEDDED_ART_DIR = "embedded_art"
+    private const val PARALLEL_TAG_READS = 3
 
     /**
      * `CD_TRACK_NUMBER` arrives as `"3"` or `"3/12"`. Takes the head; null when

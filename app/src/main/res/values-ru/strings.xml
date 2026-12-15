@@ -1821,4 +1821,16 @@
     <string name="checking_for_updates">Проверка обновлений…</string>
     <string name="up_to_date">Установлена последняя версия (v%1$s)</string>
     <string name="update_check_failed">Не удалось проверить обновления. Нажмите для повтора.</string>
+    <string name="mochy_fx_stage_title">2D/3D-сцена</string>
+    <string name="mochy_fx_stage_subtitle">Перемещайте место слушателя относительно виртуальных колонок</string>
+    <string name="mochy_fx_stage_head_shadow">Акустическая тень</string>
+    <string name="mochy_fx_stage_drag_hint">Перетащите или нажмите, чтобы сменить место</string>
+    <string name="mochy_fx_stage_center">Центр</string>
+    <string name="mochy_fx_stage_front_row">Первый ряд</string>
+    <string name="mochy_fx_stage_studio_desk">Студия</string>
+    <string name="mochy_fx_stage_back_hall">Задний ряд</string>
+    <string name="mochy_fx_stage_left_wing">Слева</string>
+    <string name="mochy_fx_stage_right_wing">Справа</string>
+    <string name="provider_wait_timeout">Ожидание источника</string>
+    <string name="provider_wait_timeout_subtitle">Сколько ждать ответа Hi-Res/Lossless перед переходом на резерв</string>
 </resources>

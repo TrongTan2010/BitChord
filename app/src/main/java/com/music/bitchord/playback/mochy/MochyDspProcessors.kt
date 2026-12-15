@@ -1108,3 +1108,128 @@ class MochyAudioFxProcessor : FloatAudioProcessor {
         const val ANTI_DENORMAL = 1e-18f
     }
 }
+
+/**
+ * Float32 acoustic room seat-position spatializer ported from Mochy Music 10.3.0's
+ * `SeatPanAudioProcessor`.
+ *
+ * Places the virtual speakers relative to the listener's seat `(seatX, depth)`:
+ * - Equal-power stereo panning shifts the stage opposite your seat position
+ * - Distance attenuation subtly softens presence toward the back of the hall
+ * - Single-pole head-shadow low-pass filter (`3 kHz..18 kHz`) shades the far ear
+ *   and rear-hall direct highs, gliding smoothly over `0.3s` when dragging seats.
+ * - Self-bypasses cleanly with zero sample mutations when disabled and settled.
+ */
+class MochySeatStageProcessor : FloatAudioProcessor {
+
+    @Volatile var settings: MochySpatialStageSettings = MochySpatialStageSettings()
+
+    private var sampleRate = 0
+    private var channels = 0
+
+    private var pan = 0f
+    private var depth = 0f
+    private var shadowAmt = 0.8f
+    private var mix = 0f
+    private var lowLeft = 0f
+    private var lowRight = 0f
+
+    var isShaping: Boolean = false
+        private set
+
+    override fun configure(sampleRate: Int, channelCount: Int) {
+        this.sampleRate = sampleRate
+        this.channels = channelCount
+        lowLeft = 0f
+        lowRight = 0f
+        isShaping = false
+    }
+
+    override fun process(block: AudioBlock) {
+        val frames = block.frameCount
+        if (frames <= 0 || channels != 2 || sampleRate <= 0) {
+            isShaping = false
+            return
+        }
+        val cfg = settings
+        val targetMix = if (cfg.enabled) 1f else 0f
+        if (targetMix == 0f && mix <= 1e-4f) {
+            mix = 0f
+            isShaping = false
+            return
+        }
+
+        isShaping = true
+        val samples = block.samples
+        // Sitting on the left places the virtual stage to your right; moving back softens presence.
+        val targetPan = (-cfg.seatX).coerceIn(-1f, 1f) * MAX_PAN
+        val targetDepth = cfg.depth.coerceIn(-1f, 1f)
+        val targetShadow = cfg.headShadow.coerceIn(0f, 1f)
+        val step = 1f / (sampleRate * GLIDE_SECONDS)
+
+        var idx = 0
+        var frame = 0
+        while (frame < frames) {
+            val count = min(BLOCK_FRAMES, frames - frame)
+            val theta = (pan + 1f) * PI / 4.0
+            val distGain = 0.90f + 0.10f * depth
+            val gainLeft = (min(1.0, cos(theta) / CENTER) * distGain).toFloat()
+            val gainRight = (min(1.0, sin(theta) / CENTER) * distGain).toFloat()
+            val shade = max(abs(pan) / MAX_PAN, max(0f, -depth) * 0.45f) * shadowAmt
+            val cutoff = 18_000f - shade * (18_000f - 3_000f)
+            val keep = exp(-2.0 * PI * cutoff / sampleRate).toFloat()
+
+            for (b in 0 until count) {
+                pan = approach(pan, targetPan, step)
+                depth = approach(depth, targetDepth, step)
+                shadowAmt = approach(shadowAmt, targetShadow, step)
+                mix = approach(mix, targetMix, step)
+
+                val left = samples[idx]
+                val right = samples[idx + 1]
+                lowLeft = left + (lowLeft - left) * keep
+                lowRight = right + (lowRight - right) * keep
+                if (abs(lowLeft) < 1e-18f) lowLeft = 0f
+                if (abs(lowRight) < 1e-18f) lowRight = 0f
+
+                val farLeft = if (pan > 0f) lowLeft else if (depth < 0f) (left + (lowLeft - left) * max(0f, -depth) * 0.35f) else left
+                val farRight = if (pan < 0f) lowRight else if (depth < 0f) (right + (lowRight - right) * max(0f, -depth) * 0.35f) else right
+
+                samples[idx] = left + (farLeft * gainLeft - left) * mix
+                samples[idx + 1] = right + (farRight * gainRight - right) * mix
+                idx += 2
+            }
+            frame += count
+        }
+    }
+
+    override fun flush() {
+        lowLeft = 0f
+        lowRight = 0f
+    }
+
+    override fun reset() {
+        sampleRate = 0
+        channels = 0
+        pan = 0f
+        depth = 0f
+        shadowAmt = 0.8f
+        mix = 0f
+        lowLeft = 0f
+        lowRight = 0f
+        isShaping = false
+    }
+
+    private fun approach(current: Float, target: Float, step: Float): Float = when {
+        current < target -> min(target, current + step)
+        current > target -> max(target, current - step)
+        else -> current
+    }
+
+    private companion object {
+        const val BLOCK_FRAMES = 32
+        const val MAX_PAN = 0.7f
+        const val GLIDE_SECONDS = 0.3f
+        val CENTER = cos(PI / 4.0)
+    }
+}

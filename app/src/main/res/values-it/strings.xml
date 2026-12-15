@@ -1721,4 +1721,16 @@
     <string name="checking_for_updates">Controllo aggiornamenti…</string>
     <string name="up_to_date">Aggiornato (v%1$s)</string>
     <string name="update_check_failed">Impossibile controllare gli aggiornamenti. Tocca per riprovare.</string>
+    <string name="mochy_fx_stage_title">Palco spaziale 2D/3D</string>
+    <string name="mochy_fx_stage_subtitle">Sposta il posto rispetto agli altoparlanti virtuali con acustica realistica</string>
+    <string name="mochy_fx_stage_head_shadow">Ombra acustica</string>
+    <string name="mochy_fx_stage_drag_hint">Trascina o tocca per spostare il posto</string>
+    <string name="mochy_fx_stage_center">Centro</string>
+    <string name="mochy_fx_stage_front_row">Prima fila</string>
+    <string name="mochy_fx_stage_studio_desk">Studio</string>
+    <string name="mochy_fx_stage_back_hall">Fondo sala</string>
+    <string name="mochy_fx_stage_left_wing">Lato sinistro</string>
+    <string name="mochy_fx_stage_right_wing">Lato destro</string>
+    <string name="provider_wait_timeout">Attesa sorgente</string>
+    <string name="provider_wait_timeout_subtitle">Tempo di attesa per sorgenti Hi-Res/Lossless prima del fallback</string>
 </resources>

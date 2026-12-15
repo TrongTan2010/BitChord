@@ -160,6 +160,57 @@ data class MochyEightDSettings(
     )
 }
 
+/**
+ * Interactive 2D/3D acoustic room stage positioning ported from Mochy Music 10.3.0's
+ * `SeatPanAudioProcessor` + `RoomSpatialStage`.
+ *
+ * - [seatX]: listener seat from far left (`-1f`) to far right (`+1f`) facing the stage speakers
+ * - [depth]: listener distance from back of room (`-1f`) to front row (`+1f`)
+ * - [headShadow]: intensity (`0f..1f`) of the far-ear acoustic head-shadow low-pass filter
+ */
+@Serializable
+data class MochySpatialStageSettings(
+    val enabled: Boolean = false,
+    val seatX: Float = 0f,
+    val depth: Float = 0.25f,
+    val headShadow: Float = 0.8f,
+    val presetId: String? = MochySpatialStagePresets.Default.id,
+) {
+    fun normalized(): MochySpatialStageSettings = copy(
+        seatX = seatX.coerceIn(-1f, 1f),
+        depth = depth.coerceIn(-1f, 1f),
+        headShadow = headShadow.coerceIn(0f, 1f),
+    )
+
+    fun withPreset(preset: MochySpatialStagePresets.Preset): MochySpatialStageSettings = copy(
+        seatX = preset.seatX,
+        depth = preset.depth,
+        headShadow = preset.headShadow,
+        presetId = preset.id,
+    )
+}
+
+object MochySpatialStagePresets {
+    data class Preset(
+        val id: String,
+        val name: String,
+        val seatX: Float,
+        val depth: Float,
+        val headShadow: Float,
+    )
+
+    val Default = Preset("center", "Center", 0f, 0.25f, 0.8f)
+
+    val All = listOf(
+        Default,
+        Preset("front_row", "Front Row", 0f, 0.92f, 0.65f),
+        Preset("studio_desk", "Studio Desk", 0f, 0.55f, 0.50f),
+        Preset("back_hall", "Back Hall", 0f, -0.82f, 0.95f),
+        Preset("left_balcony", "Left Wing", -0.68f, -0.25f, 0.85f),
+        Preset("right_balcony", "Right Wing", 0.68f, -0.25f, 0.85f),
+    )
+}
+
 @Serializable
 data class MochyAudioFxSettings(
     // Bass Boost & Sub-Bass Exciter
@@ -243,6 +294,7 @@ object MochyFxVibes {
         val fx: MochyAudioFxSettings,
         val reverb: MochyReverbSettings,
         val eightD: MochyEightDSettings,
+        val spatialStage: MochySpatialStageSettings = MochySpatialStageSettings(),
     )
 
     val All = listOf(
