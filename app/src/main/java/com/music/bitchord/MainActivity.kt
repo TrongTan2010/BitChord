@@ -20,6 +20,8 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.ContentTransform
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.CubicBezierEasing
@@ -3012,9 +3014,29 @@ private fun BitChordApp(
         // Everything a page's menu floats over, and so what [pageBackdrop]
         // takes its still of; the menus themselves are drawn outside it. On the
         // window's background, which the pages don't paint: see `paintBackdrop`.
+        val backgroundCardShape = remember { RoundedCornerShape(28.dp) }
         Row(
             Modifier
                 .fillMaxSize()
+                .graphicsLayer {
+                    if (!reducePlayerMotion && player.song != null && (showNowPlaying || playerSheetMotion.holding)) {
+                        val travel = playerDock.sheetTravel.takeIf { it > 0f } ?: size.height
+                        val pos = playerSheetMotion.position()
+                        val open = when {
+                            travel <= 0f -> if (showNowPlaying) 1f else 0f
+                            pos.isNaN() -> if (showNowPlaying) 1f else 0f
+                            else -> (1f - pos / travel).coerceIn(0f, 1f)
+                        }
+                        if (open > 0.001f) {
+                            val s = 1f - 0.085f * open
+                            scaleX = s
+                            scaleY = s
+                            alpha = 1f - 0.35f * open
+                            shape = backgroundCardShape
+                            clip = true
+                        }
+                    }
+                }
                 .snapshotBackdropSource(pageBackdrop, floor = MaterialTheme.colorScheme.background),
         ) {
             Box(Modifier.weight(1f).fillMaxHeight()) {
@@ -3056,13 +3078,28 @@ private fun BitChordApp(
                             (this as? AppDestination.Route)?.entry?.route is AppRoute.LibraryShowAll
                         val libraryShowAllSwap = (initial.isShowAll() && target == libraryTab) ||
                             (target.isShowAll() && initial == libraryTab)
-                        if (tabSwap || libraryShowAllSwap) {
-                            EnterTransition.None togetherWith ExitTransition.None
+                        if (reducePlayerMotion) {
+                            fadeIn(tween(120)) togetherWith fadeOut(tween(120))
+                        } else if (tabSwap || libraryShowAllSwap) {
+                            // iOS 27 fluid scale-fade tab morph instead of a hard 0ms cut.
+                            ContentTransform(
+                                targetContentEnter = scaleIn(
+                                    animationSpec = androidx.compose.animation.core.tween(240, easing = FastOutSlowInEasing),
+                                    initialScale = 0.94f,
+                                ) + fadeIn(androidx.compose.animation.core.tween(210, easing = FastOutSlowInEasing)),
+                                initialContentExit = scaleOut(
+                                    animationSpec = androidx.compose.animation.core.tween(170, easing = FastOutSlowInEasing),
+                                    targetScale = 1.03f,
+                                ) + fadeOut(androidx.compose.animation.core.tween(150)),
+                            )
                         } else {
-                            // True bidirectional iOS Cupertino spring navigation:
-                            // Push slides incoming card from right (+100%) on top while previous
-                            // page glides parallax left (-26%); Pop slides top card cleanly out
-                            // to right (+100%) while underlying page glides back from left (-26%).
+                            // True iOS 27 physical 3D-depth Cupertino push/pop:
+                            // - Push: new page slides ALL THE WAY in from right (+100% -> 0%) at full
+                            //   opacity while the previous page recedes into depth (scale 0.92f +
+                            //   parallax -28% + soft dim).
+                            // - Pop: top page slides ALL THE WAY off to right (0% -> +100%) on top
+                            //   with zero premature fade-out while the underlying page rises back out
+                            //   of depth (0.92f -> 1f, -28% -> 0%).
                             fun AppDestination.navDepth(): Int = when (this) {
                                 is AppDestination.Tab -> 0
                                 is AppDestination.Release -> 1
@@ -3078,27 +3115,31 @@ private fun BitChordApp(
                             }
                             val popping = target.navDepth() < initial.navDepth()
                             val slideSpec = androidx.compose.animation.core.spring<IntOffset>(
-                                dampingRatio = 0.90f,
-                                stiffness = 430f,
+                                dampingRatio = 0.88f,
+                                stiffness = 240f,
                             )
                             val parallaxSpec = androidx.compose.animation.core.spring<IntOffset>(
-                                dampingRatio = 0.94f,
-                                stiffness = 430f,
+                                dampingRatio = 0.92f,
+                                stiffness = 240f,
+                            )
+                            val depthScaleSpec = androidx.compose.animation.core.spring<Float>(
+                                dampingRatio = 0.90f,
+                                stiffness = 250f,
                             )
                             if (popping) {
                                 ContentTransform(
-                                    targetContentEnter = androidx.compose.animation.slideInHorizontally(parallaxSpec) { -it / 4 } +
-                                        fadeIn(tween(210), initialAlpha = 0.45f),
-                                    initialContentExit = androidx.compose.animation.slideOutHorizontally(slideSpec) { it } +
-                                        fadeOut(tween(180)),
+                                    targetContentEnter = androidx.compose.animation.slideInHorizontally(parallaxSpec) { -it / 3 } +
+                                        scaleIn(depthScaleSpec, initialScale = 0.92f) +
+                                        fadeIn(androidx.compose.animation.core.tween(320, easing = FastOutSlowInEasing), initialAlpha = 0.35f),
+                                    initialContentExit = androidx.compose.animation.slideOutHorizontally(slideSpec) { it },
                                     targetContentZIndex = -1f,
                                 )
                             } else {
                                 ContentTransform(
-                                    targetContentEnter = androidx.compose.animation.slideInHorizontally(slideSpec) { it } +
-                                        fadeIn(tween(140)),
-                                    initialContentExit = androidx.compose.animation.slideOutHorizontally(parallaxSpec) { -it / 4 } +
-                                        fadeOut(tween(220), targetAlpha = 0.45f),
+                                    targetContentEnter = androidx.compose.animation.slideInHorizontally(slideSpec) { it },
+                                    initialContentExit = androidx.compose.animation.slideOutHorizontally(parallaxSpec) { -it / 3 } +
+                                        scaleOut(depthScaleSpec, targetScale = 0.92f) +
+                                        fadeOut(androidx.compose.animation.core.tween(320, easing = FastOutSlowInEasing), targetAlpha = 0.35f),
                                     targetContentZIndex = 1f,
                                 )
                             }

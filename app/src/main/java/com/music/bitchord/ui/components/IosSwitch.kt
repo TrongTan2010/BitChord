@@ -74,24 +74,24 @@ fun IosSwitch(
     val pressed by interaction.collectIsPressedAsState()
     val position by animateFloatAsState(
         targetValue = if (checked) 1f else 0f,
-        animationSpec = spring(dampingRatio = 0.78f, stiffness = 700f),
+        animationSpec = spring(dampingRatio = 0.68f, stiffness = 520f),
         label = "iosSwitchThumb",
     )
     val stretch by animateFloatAsState(
-        targetValue = if (pressed) 1.24f else 1f,
-        animationSpec = spring(dampingRatio = 0.68f, stiffness = 820f),
+        targetValue = if (pressed) 1.28f else 1f,
+        animationSpec = spring(dampingRatio = 0.60f, stiffness = 540f),
         label = "iosSwitchStretch",
     )
     val pressLiftY by animateFloatAsState(
-        targetValue = if (pressed) 1.12f else 1f,
-        animationSpec = spring(dampingRatio = 0.68f, stiffness = 820f),
+        targetValue = if (pressed) 1.16f else 1f,
+        animationSpec = spring(dampingRatio = 0.60f, stiffness = 540f),
         label = "iosSwitchLiftY",
     )
     // iOS 26/27 Liquid Glass switch thumb: turns into a translucent refractive glass
     // droplet while held/pressed, then snaps back to luminous porcelain white.
     val thumbOpacity by animateFloatAsState(
-        targetValue = if (pressed) 0.36f else 1f,
-        animationSpec = spring(dampingRatio = 0.82f, stiffness = 650f),
+        targetValue = if (pressed) 0.30f else 1f,
+        animationSpec = spring(dampingRatio = 0.78f, stiffness = 520f),
         label = "iosSwitchGlassAlpha",
     )
     val track by animateColorAsState(

@@ -2937,9 +2937,28 @@ internal fun SettingsGroup(
     } else {
         Spacer(Modifier.height(topSpacing))
     }
+    val reduceAnimation by AppSettings.reduceAnimation.collectAsStateWithLifecycle()
+    val appear = remember { androidx.compose.animation.core.Animatable(if (reduceAnimation) 1f else 0f) }
+    LaunchedEffect(reduceAnimation) {
+        if (reduceAnimation) {
+            appear.snapTo(1f)
+        } else if (appear.value < 1f) {
+            appear.animateTo(1f, spring(dampingRatio = 0.78f, stiffness = 310f))
+        }
+    }
     Column(
         modifier = Modifier
             .fillMaxWidth()
+            .graphicsLayer {
+                val p = appear.value
+                if (p < 0.999f) {
+                    translationY = (1f - p) * 22.dp.toPx()
+                    val s = 0.965f + 0.035f * p
+                    scaleX = s
+                    scaleY = s
+                    alpha = (0.15f + 0.85f * p).coerceIn(0f, 1f)
+                }
+            }
             .padding(horizontal = GROUP_INSET)
             .ios27GlassCard(GroupShape),
     ) {
@@ -3022,8 +3041,8 @@ internal fun SettingsRow(
     val interaction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val pressScale by animateFloatAsState(
-        targetValue = if (pressed && onClick != null && enabled) 0.982f else 1f,
-        animationSpec = spring(dampingRatio = 0.72f, stiffness = 700f),
+        targetValue = if (pressed && onClick != null && enabled) 0.965f else 1f,
+        animationSpec = spring(dampingRatio = 0.64f, stiffness = 620f),
         label = "settingsRowScale",
     )
     Row(

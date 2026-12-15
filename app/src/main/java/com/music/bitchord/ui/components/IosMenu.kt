@@ -344,8 +344,8 @@ fun IosMenuRow(
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val pressScale by animateFloatAsState(
-        targetValue = if (pressed) 0.965f else 1f,
-        animationSpec = spring(dampingRatio = 0.70f, stiffness = 750f),
+        targetValue = if (pressed) 0.95f else 1f,
+        animationSpec = spring(dampingRatio = 0.62f, stiffness = 620f),
         label = "iosMenuRowScale",
     )
     val alpha = if (enabled) 1f else 0.4f
@@ -495,12 +495,12 @@ fun <T : Any> IosMenuPopover(
                 if (reduceMotion) {
                     tween(durationMillis = 120, easing = LinearEasing)
                 } else {
-                    // iOS 27 fluid Liquid Glass bloom with subtle organic spring bounce.
-                    spring(dampingRatio = 0.78f, stiffness = 480f)
+                    // iOS 27 elastic Liquid Glass morph bloom with unmistakable organic bounce.
+                    spring(dampingRatio = 0.68f, stiffness = 280f)
                 },
             )
         } else {
-            progress.animateTo(0f, tween(durationMillis = if (reduceMotion) 100 else 170, easing = FastOutSlowInEasing))
+            progress.animateTo(0f, tween(durationMillis = if (reduceMotion) 100 else 220, easing = FastOutSlowInEasing))
             last = null
         }
     }
@@ -604,12 +604,13 @@ fun <T : Any> IosMenuPopover(
 
         val growth: GraphicsLayerScope.() -> Unit = {
             val p = progress.value
-            alpha = (p * 2.5f).coerceIn(0f, 1f)
+            alpha = (p * 2.2f).coerceIn(0f, 1f)
             if (!reduceMotion) {
                 transformOrigin = TransformOrigin(1f, if (hangsDown) 0f else 1f)
-                val scale = lerp(0.3f, 1f, p)
+                val scale = lerp(0.18f, 1f, p)
                 scaleX = scale
                 scaleY = scale
+                translationY = lerp(if (hangsDown) -28f else 28f, 0f, p)
             }
         }
         layout(width, height) {
