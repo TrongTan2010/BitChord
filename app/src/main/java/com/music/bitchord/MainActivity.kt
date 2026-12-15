@@ -19,6 +19,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.CubicBezierEasing
@@ -3058,7 +3059,49 @@ private fun BitChordApp(
                         if (tabSwap || libraryShowAllSwap) {
                             EnterTransition.None togetherWith ExitTransition.None
                         } else {
-                            fadeIn(tween(180)) togetherWith fadeOut(tween(180))
+                            // True bidirectional iOS Cupertino spring navigation:
+                            // Push slides incoming card from right (+100%) on top while previous
+                            // page glides parallax left (-26%); Pop slides top card cleanly out
+                            // to right (+100%) while underlying page glides back from left (-26%).
+                            fun AppDestination.navDepth(): Int = when (this) {
+                                is AppDestination.Tab -> 0
+                                is AppDestination.Release -> 1
+                                is AppDestination.Route -> when (entry.route) {
+                                    AppRoute.Settings,
+                                    AppRoute.History,
+                                    AppRoute.Moods,
+                                    is AppRoute.LibraryShowAll,
+                                    -> 1
+                                    is AppRoute.SettingsChoice -> 3
+                                    else -> 2
+                                }
+                            }
+                            val popping = target.navDepth() < initial.navDepth()
+                            val slideSpec = androidx.compose.animation.core.spring<IntOffset>(
+                                dampingRatio = 0.90f,
+                                stiffness = 430f,
+                            )
+                            val parallaxSpec = androidx.compose.animation.core.spring<IntOffset>(
+                                dampingRatio = 0.94f,
+                                stiffness = 430f,
+                            )
+                            if (popping) {
+                                ContentTransform(
+                                    targetContentEnter = androidx.compose.animation.slideInHorizontally(parallaxSpec) { -it / 4 } +
+                                        fadeIn(tween(210), initialAlpha = 0.45f),
+                                    initialContentExit = androidx.compose.animation.slideOutHorizontally(slideSpec) { it } +
+                                        fadeOut(tween(180)),
+                                    targetContentZIndex = -1f,
+                                )
+                            } else {
+                                ContentTransform(
+                                    targetContentEnter = androidx.compose.animation.slideInHorizontally(slideSpec) { it } +
+                                        fadeIn(tween(140)),
+                                    initialContentExit = androidx.compose.animation.slideOutHorizontally(parallaxSpec) { -it / 4 } +
+                                        fadeOut(tween(220), targetAlpha = 0.45f),
+                                    targetContentZIndex = 1f,
+                                )
+                            }
                         }
                     },
                     modifier = Modifier
@@ -3967,7 +4010,15 @@ private fun BitChordApp(
                             pageContent()
                         } else {
                             pageKeysSeen += key
-                            pageStates.SaveableStateProvider(key, pageContent)
+                            // Solid page backdrop prevents transparent text bleed during
+                            // Cupertino horizontal push/pop transitions.
+                            Box(
+                                Modifier
+                                    .fillMaxSize()
+                                    .background(MaterialTheme.colorScheme.background),
+                            ) {
+                                pageStates.SaveableStateProvider(key, pageContent)
+                            }
                         }
                     }
                 }

@@ -6,6 +6,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Box
@@ -24,18 +25,20 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.music.bitchord.ui.graphics.fadingEdges
+import com.music.bitchord.ui.haptics.Haptic
+import com.music.bitchord.ui.haptics.rememberHaptics
 import com.music.bitchord.ui.player.PlayerSettings
 import kotlinx.coroutines.flow.first
 import kotlin.math.roundToInt
@@ -67,14 +70,49 @@ fun PillSegmentedControl(
     disabled: Set<Int> = emptySet(),
 ) {
     if (options.isEmpty()) return
-    val haptics = LocalHapticFeedback.current
+    val haptics = rememberHaptics()
     val density = LocalDensity.current
     val style = MaterialTheme.typography.labelMedium
     val measurer = rememberTextMeasurer()
     val light = MaterialTheme.colorScheme.surface.luminance() > 0.5f
     val trackColor = TRACK_FILL.copy(alpha = if (light) LIGHT_TRACK_ALPHA else DARK_TRACK_ALPHA)
-    val pillColor = if (light) Color.White else DARK_PILL
+    val pillColor = if (light) Color.White.copy(alpha = 0.92f) else DARK_PILL.copy(alpha = 0.88f)
     val labelColor = if (light) Color.Black else Color.White
+    val trackRim = remember(light) {
+        Brush.linearGradient(
+            colors = if (light) {
+                listOf(Color.Black.copy(alpha = 0.08f), Color.White.copy(alpha = 0.55f))
+            } else {
+                listOf(Color.White.copy(alpha = 0.20f), Color.White.copy(alpha = 0.06f), Color.White.copy(alpha = 0.14f))
+            },
+        )
+    }
+    val pillSheen = remember(light) {
+        Brush.verticalGradient(
+            colors = if (light) {
+                listOf(Color.White.copy(alpha = 0.70f), Color.Transparent)
+            } else {
+                listOf(Color.White.copy(alpha = 0.22f), Color.White.copy(alpha = 0.04f), Color.Transparent)
+            },
+        )
+    }
+    val pillRim = remember(light) {
+        Brush.linearGradient(
+            colorStops = if (light) {
+                arrayOf(
+                    0.0f to Color.White,
+                    0.5f to Color.Black.copy(alpha = 0.06f),
+                    1.0f to Color.White.copy(alpha = 0.75f),
+                )
+            } else {
+                arrayOf(
+                    0.0f to Color.White.copy(alpha = 0.44f),
+                    0.45f to Color.White.copy(alpha = 0.10f),
+                    1.0f to Color.White.copy(alpha = 0.26f),
+                )
+            },
+        )
+    }
     val reduceAnimation by PlayerSettings.reduceAnimation.collectAsStateWithLifecycle()
     val selected = selectedIndex.takeIf { it in options.indices }
 
@@ -82,7 +120,8 @@ fun PillSegmentedControl(
         modifier = modifier
             .fillMaxWidth()
             .clip(TrackShape)
-            .background(trackColor),
+            .background(trackColor)
+            .border(0.75.dp, trackRim, TrackShape),
     ) {
         val inset = with(density) { TRACK_PADDING.toPx() }
         val labelPadding = with(density) { LABEL_PADDING.toPx() }
@@ -157,8 +196,11 @@ fun PillSegmentedControl(
                                     placeable.place(pillStart.roundToInt(), 0)
                                 }
                             }
+                            .shadow(if (light) 3.dp else 4.dp, PillShape)
                             .clip(PillShape)
-                            .background(pillColor),
+                            .background(pillColor)
+                            .background(pillSheen)
+                            .border(0.85.dp, pillRim, PillShape),
                     )
                 }
                 options.forEachIndexed { index, label ->
@@ -172,7 +214,7 @@ fun PillSegmentedControl(
                                 indication = null,
                             ) {
                                 if (index != selected) {
-                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    haptics.play(Haptic.Select)
                                     onSelect(index)
                                 }
                             }
@@ -215,5 +257,5 @@ private val TRACK_PADDING = 4.dp
 private val LABEL_PADDING = 18.dp
 private val LABEL_VERTICAL_PADDING = 9.dp
 private val EDGE_FADE = 28.dp
-private const val PILL_DAMPING = 0.8f
+private const val PILL_DAMPING = 0.74f
 private const val DISABLED_LABEL_ALPHA = 0.3f

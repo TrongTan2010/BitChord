@@ -49,6 +49,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -596,12 +597,27 @@ internal fun BestPartPill(
         val label = if (timeText != null) "$baseLabel · $timeText" else baseLabel
         val description = stringResource(Res.string.best_part_description)
         val chrome = LocalPlayerChrome.current
+        val interaction = remember { MutableInteractionSource() }
+        val pressed by interaction.collectIsPressedAsState()
+        val pressScale by animateFloatAsState(
+            targetValue = if (pressed) 0.93f else 1f,
+            animationSpec = spring(dampingRatio = 0.68f, stiffness = 720f),
+            label = "bestPartPillScale",
+        )
         Box(
             modifier = Modifier
                 .padding(top = 8.dp)
+                .graphicsLayer {
+                    scaleX = pressScale
+                    scaleY = pressScale
+                }
                 .clip(shape)
                 .glassFrost(hazeState, flat = reduceDynamicBlur || overlayOpen() || autoMixHold())
-                .clickable(role = Role.Button) {
+                .clickable(
+                    interactionSource = interaction,
+                    indication = null,
+                    role = Role.Button,
+                ) {
                     val target = at ?: return@clickable
                     haptics.play(Haptic.Tap)
                     onSeek(target)
@@ -1173,9 +1189,11 @@ private val DiscPairShape = GenericShape { size, _ ->
  */
 internal fun Modifier.glassRim(shape: Shape): Modifier = border(
     width = 1.dp,
-    brush = Brush.verticalGradient(
-        0f to Color.White.copy(alpha = 0.42f),
-        1f to Color.White.copy(alpha = 0.14f),
+    brush = Brush.linearGradient(
+        0.0f to Color.White.copy(alpha = 0.52f),
+        0.38f to Color.White.copy(alpha = 0.14f),
+        0.72f to Color.White.copy(alpha = 0.08f),
+        1.0f to Color.White.copy(alpha = 0.30f),
     ),
     shape = shape,
 )

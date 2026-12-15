@@ -3,6 +3,7 @@ package com.music.bitchord.ui.components
 import com.music.bitchord.sharedui.resources.*
 import org.jetbrains.compose.resources.stringResource
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -29,7 +30,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
@@ -71,6 +75,38 @@ fun SearchField(
         onSubmit()
         focusManager.clearFocus()
     }
+    val light = MaterialTheme.colorScheme.surface.luminance() > 0.5f
+    val glassFill = if (light) {
+        Color.White.copy(alpha = 0.78f)
+    } else {
+        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.76f)
+    }
+    val glassSheen = remember(light) {
+        Brush.verticalGradient(
+            colors = if (light) {
+                listOf(Color.White.copy(alpha = 0.50f), Color.Transparent)
+            } else {
+                listOf(Color.White.copy(alpha = 0.08f), Color.Transparent)
+            },
+        )
+    }
+    val glassRim = remember(light) {
+        Brush.linearGradient(
+            colorStops = if (light) {
+                arrayOf(
+                    0.0f to Color.White.copy(alpha = 0.90f),
+                    0.45f to Color.Black.copy(alpha = 0.07f),
+                    1.0f to Color.White.copy(alpha = 0.60f),
+                )
+            } else {
+                arrayOf(
+                    0.0f to Color.White.copy(alpha = 0.30f),
+                    0.45f to Color.White.copy(alpha = 0.06f),
+                    1.0f to Color.White.copy(alpha = 0.18f),
+                )
+            },
+        )
+    }
     Row(
         modifier = modifier
             .fillMaxWidth()
@@ -78,10 +114,13 @@ fun SearchField(
                 if (LocalSearchFieldOnSurface.current) {
                     Modifier.fillMaxHeight()
                 } else {
-                    // Fixed height prevents the row from growing when text is entered
+                    // iOS 27 Liquid Glass search pill with directional specular bevel rim.
                     Modifier
                         .height(46.dp)
-                        .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(11.dp))
+                        .clip(CircleShape)
+                        .background(glassFill, CircleShape)
+                        .background(glassSheen, CircleShape)
+                        .border(0.85.dp, glassRim, CircleShape)
                 },
             )
             // Asymmetric: the magnifier is a button now and wants a real touch

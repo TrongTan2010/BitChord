@@ -21,7 +21,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalDensity
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -101,6 +103,93 @@ internal val GLASS_EDGE_WIDTH = 0.75.dp
 internal val GLASS_EDGE_COLOR = Color.White.copy(alpha = 0.16f)
 
 /**
+ * Diagonal directional specular rim matching Apple's iOS 26/27 Liquid Glass:
+ * bright crystalline light catch at top-left, whispering across the midsection,
+ * with a soft luminous bounce at bottom-right. Stays crisp even over OLED black.
+ */
+@Composable
+fun ios27SpecularRimBrush(
+    isLight: Boolean = MaterialTheme.colorScheme.surface.luminance() > 0.5f,
+    strength: Float = 1f,
+): Brush {
+    val s = strength.coerceIn(0.3f, 1.5f)
+    return if (isLight) {
+        Brush.linearGradient(
+            colorStops = arrayOf(
+                0.0f to Color.White.copy(alpha = (0.92f * s).coerceAtMost(1f)),
+                0.35f to Color.Black.copy(alpha = (0.06f * s).coerceAtMost(0.18f)),
+                0.70f to Color.Black.copy(alpha = (0.04f * s).coerceAtMost(0.14f)),
+                1.0f to Color.White.copy(alpha = (0.58f * s).coerceAtMost(0.85f)),
+            ),
+        )
+    } else {
+        Brush.linearGradient(
+            colorStops = arrayOf(
+                0.0f to Color.White.copy(alpha = (0.34f * s).coerceAtMost(0.55f)),
+                0.35f to Color.White.copy(alpha = (0.08f * s).coerceAtMost(0.18f)),
+                0.70f to Color.White.copy(alpha = (0.04f * s).coerceAtMost(0.12f)),
+                1.0f to Color.White.copy(alpha = (0.20f * s).coerceAtMost(0.36f)),
+            ),
+        )
+    }
+}
+
+/** Subtle top-to-bottom internal glass sheen so curved surfaces hold depth on OLED black. */
+@Composable
+fun ios27InnerSheenBrush(
+    isLight: Boolean = MaterialTheme.colorScheme.surface.luminance() > 0.5f,
+    strength: Float = 1f,
+): Brush {
+    val s = strength.coerceIn(0.3f, 1.5f)
+    return if (isLight) {
+        Brush.verticalGradient(
+            colorStops = arrayOf(
+                0.0f to Color.White.copy(alpha = (0.48f * s).coerceAtMost(0.75f)),
+                0.45f to Color.White.copy(alpha = (0.10f * s).coerceAtMost(0.25f)),
+                1.0f to Color.Transparent,
+            ),
+        )
+    } else {
+        Brush.verticalGradient(
+            colorStops = arrayOf(
+                0.0f to Color.White.copy(alpha = (0.085f * s).coerceAtMost(0.16f)),
+                0.42f to Color.White.copy(alpha = (0.02f * s).coerceAtMost(0.05f)),
+                1.0f to Color.White.copy(alpha = (0.01f * s).coerceAtMost(0.03f)),
+            ),
+        )
+    }
+}
+
+/**
+ * Lightweight iOS 27 Liquid Glass grouped card surface (for Settings cards,
+ * Sound Tuner cards, and popovers): zero backdrop-capture overhead, crisp
+ * specular bevel rim, subtle top gloss sheen, and gentle artwork tint harmony
+ * when Dynamic Glass Tint is active.
+ */
+@Composable
+fun Modifier.ios27GlassCard(
+    shape: Shape,
+    fallbackColor: Color = MaterialTheme.colorScheme.surfaceVariant,
+): Modifier {
+    val isLight = MaterialTheme.colorScheme.surface.luminance() > 0.5f
+    val dynamicTint = LocalDynamicGlassTint.current.value
+    val baseFill = if (isLight) {
+        Color.White.copy(alpha = 0.78f)
+    } else {
+        androidx.compose.ui.graphics.lerp(fallbackColor, Color(0xFF1C1C20), 0.35f).copy(alpha = 0.86f)
+    }
+    val tintedFill = if (dynamicTint != null) {
+        androidx.compose.ui.graphics.lerp(baseFill, dynamicTint, if (isLight) 0.05f else 0.07f)
+    } else {
+        baseFill
+    }
+    return clip(shape)
+        .background(tintedFill, shape)
+        .background(ios27InnerSheenBrush(isLight = isLight, strength = 0.75f), shape)
+        .border(0.85.dp, ios27SpecularRimBrush(isLight = isLight, strength = 0.85f), shape)
+}
+
+/**
  * Icon and label colour for content sitting on a glass surface.
  *
  * Glass shows whatever is behind it rather than the theme's surface colour, so
@@ -168,15 +257,19 @@ fun Modifier.lightweightLiquidGlass(
         )
         .then(
             if (useGlass) {
-                HighlightElement(
-                    shapeProvider = shapeProvider,
-                    highlight = { Highlight.Default },
-                )
+                Modifier
+                    .background(ios27InnerSheenBrush(isLight = isLight, strength = 0.9f), shape)
+                    .then(
+                        HighlightElement(
+                            shapeProvider = shapeProvider,
+                            highlight = { Highlight.Default },
+                        ),
+                    )
             } else {
                 Modifier
             },
         )
-        .border(GLASS_EDGE_WIDTH, GLASS_EDGE_COLOR, shape)
+        .border(0.85.dp, ios27SpecularRimBrush(isLight = isLight, strength = if (useGlass) 1.0f else 0.7f), shape)
 }
 
 /**

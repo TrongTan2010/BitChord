@@ -12,6 +12,7 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -196,7 +197,14 @@ fun Modifier.iosMenuPanel(
     }
     return surface
         .clip(IosMenuShape)
-        .border(0.5.dp, rimOverride ?: colors.rim, IosMenuShape)
+        .background(ios27InnerSheenBrush(isLight = !colors.dark, strength = 0.85f), IosMenuShape)
+        .then(
+            if (rimOverride != null) {
+                Modifier.border(0.75.dp, rimOverride, IosMenuShape)
+            } else {
+                Modifier.border(0.9.dp, ios27SpecularRimBrush(isLight = !colors.dark, strength = 1.05f), IosMenuShape)
+            },
+        )
 }
 
 /** The shadow the menu panel casts. */
@@ -335,11 +343,20 @@ fun IosMenuRow(
     val colors = iosMenuColors()
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
+    val pressScale by animateFloatAsState(
+        targetValue = if (pressed) 0.965f else 1f,
+        animationSpec = spring(dampingRatio = 0.70f, stiffness = 750f),
+        label = "iosMenuRowScale",
+    )
     val alpha = if (enabled) 1f else 0.4f
     val foreground = labelColor ?: colors.label
     Row(
         modifier = modifier
             .fillMaxWidth()
+            .graphicsLayer {
+                scaleX = pressScale
+                scaleY = pressScale
+            }
             .padding(horizontal = 8.dp)
             .clip(RoundedCornerShape(14.dp))
             .background(if (pressed) colors.pressed else Color.Transparent)
@@ -478,8 +495,8 @@ fun <T : Any> IosMenuPopover(
                 if (reduceMotion) {
                     tween(durationMillis = 120, easing = LinearEasing)
                 } else {
-                    // Critically damped: it settles without overshooting.
-                    spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 600f)
+                    // iOS 27 fluid Liquid Glass bloom with subtle organic spring bounce.
+                    spring(dampingRatio = 0.78f, stiffness = 480f)
                 },
             )
         } else {

@@ -4,6 +4,7 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
@@ -23,6 +24,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
@@ -76,15 +78,27 @@ fun IosSwitch(
         label = "iosSwitchThumb",
     )
     val stretch by animateFloatAsState(
-        targetValue = if (pressed) 1.18f else 1f,
-        animationSpec = spring(dampingRatio = 0.7f, stiffness = 900f),
+        targetValue = if (pressed) 1.24f else 1f,
+        animationSpec = spring(dampingRatio = 0.68f, stiffness = 820f),
         label = "iosSwitchStretch",
+    )
+    val pressLiftY by animateFloatAsState(
+        targetValue = if (pressed) 1.12f else 1f,
+        animationSpec = spring(dampingRatio = 0.68f, stiffness = 820f),
+        label = "iosSwitchLiftY",
+    )
+    // iOS 26/27 Liquid Glass switch thumb: turns into a translucent refractive glass
+    // droplet while held/pressed, then snaps back to luminous porcelain white.
+    val thumbOpacity by animateFloatAsState(
+        targetValue = if (pressed) 0.36f else 1f,
+        animationSpec = spring(dampingRatio = 0.82f, stiffness = 650f),
+        label = "iosSwitchGlassAlpha",
     )
     val track by animateColorAsState(
         targetValue = when {
-            checked && dark -> Color(0xFF30D158)
+            checked && dark -> Color(0xFF32D75B)
             checked -> Color(0xFF34C759)
-            else -> Color(0xFF8E8E93).copy(alpha = if (dark) 0.36f else 0.22f)
+            else -> Color(0xFF8E8E93).copy(alpha = if (dark) 0.34f else 0.20f)
         },
         label = "iosSwitchTrack",
     )
@@ -96,6 +110,43 @@ fun IosSwitch(
     LaunchedEffect(checked) {
         if (settled) haptics.play(if (checked) Haptic.ToggleOn else Haptic.ToggleOff)
         settled = true
+    }
+
+    val trackSheen = remember(dark, checked) {
+        Brush.verticalGradient(
+            colors = if (checked) {
+                listOf(Color.White.copy(alpha = 0.20f), Color.Transparent, Color.Black.copy(alpha = 0.08f))
+            } else if (dark) {
+                listOf(Color.Black.copy(alpha = 0.14f), Color.Transparent, Color.White.copy(alpha = 0.07f))
+            } else {
+                listOf(Color.Black.copy(alpha = 0.08f), Color.Transparent, Color.White.copy(alpha = 0.25f))
+            },
+        )
+    }
+    val trackRim = remember(dark, checked) {
+        Brush.linearGradient(
+            colors = if (checked) {
+                listOf(Color.White.copy(alpha = 0.36f), Color.White.copy(alpha = 0.12f))
+            } else if (dark) {
+                listOf(Color.White.copy(alpha = 0.22f), Color.White.copy(alpha = 0.07f))
+            } else {
+                listOf(Color.Black.copy(alpha = 0.10f), Color.White.copy(alpha = 0.45f))
+            },
+        )
+    }
+    val thumbGloss = remember {
+        Brush.verticalGradient(
+            colors = listOf(Color.White.copy(alpha = 0.65f), Color.Transparent),
+        )
+    }
+    val thumbRim = remember {
+        Brush.linearGradient(
+            colors = listOf(
+                Color.White.copy(alpha = 0.95f),
+                Color.White.copy(alpha = 0.35f),
+                Color.White.copy(alpha = 0.80f),
+            ),
+        )
     }
 
     Box(
@@ -117,7 +168,9 @@ fun IosSwitch(
             )
             .size(TrackWidth, TrackHeight)
             .clip(CircleShape)
-            .background(track),
+            .background(track)
+            .background(trackSheen)
+            .border(0.75.dp, trackRim, CircleShape),
         contentAlignment = Alignment.CenterStart,
     ) {
         Box(
@@ -130,10 +183,14 @@ fun IosSwitch(
                     // as reaching toward the other side.
                     transformOrigin = TransformOrigin(if (checked == ltr) 1f else 0f, 0.5f)
                     scaleX = stretch
+                    scaleY = pressLiftY
                 }
                 .size(ThumbWidth, ThumbHeight)
-                .shadow(2.dp, CircleShape)
-                .background(Color.White, CircleShape),
+                .shadow(if (pressed) 4.dp else 2.5.dp, CircleShape)
+                .clip(CircleShape)
+                .background(Color.White.copy(alpha = thumbOpacity), CircleShape)
+                .background(thumbGloss, CircleShape)
+                .border(if (pressed) 1.15.dp else 0.75.dp, thumbRim, CircleShape),
         )
     }
 }

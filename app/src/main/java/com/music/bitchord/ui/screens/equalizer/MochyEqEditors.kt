@@ -88,6 +88,7 @@ import com.music.bitchord.playback.mochy.MochyFilterType
 import com.music.bitchord.playback.mochy.MochyResponseCurve
 import com.music.bitchord.playback.mochy.MochySpectrumAnalyzer
 import com.music.bitchord.ui.components.IosSwitch
+import com.music.bitchord.ui.components.ios27GlassCard
 import com.music.bitchord.ui.haptics.Haptic
 import com.music.bitchord.ui.haptics.rememberHaptics
 import java.util.Locale
@@ -206,14 +207,10 @@ internal fun MochyLabCard(
     content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit,
 ) {
     val shape = RoundedCornerShape(22.dp)
-    val bg = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.78f)
-    val border = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.28f)
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .clip(shape)
-            .background(bg)
-            .border(1.dp, border, shape)
+            .ios27GlassCard(shape = shape, fallbackColor = MaterialTheme.colorScheme.surfaceContainerHigh)
             .padding(padding),
         content = content,
     )
