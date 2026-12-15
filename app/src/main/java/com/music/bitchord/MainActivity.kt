@@ -3014,7 +3014,7 @@ private fun BitChordApp(
         // Everything a page's menu floats over, and so what [pageBackdrop]
         // takes its still of; the menus themselves are drawn outside it. On the
         // window's background, which the pages don't paint: see `paintBackdrop`.
-        val backgroundCardShape = remember { RoundedCornerShape(28.dp) }
+        val backgroundCardShape = remember { androidx.compose.foundation.shape.RoundedCornerShape(28.dp) }
         Row(
             Modifier
                 .fillMaxSize()
