@@ -229,14 +229,13 @@ private const val UNSUNG_ALPHA_STRIP = 0.55f
  * — so a line of quick syllables has no glow at all and a carried note lights
  * up letter by letter, which is where the light was always meant to come from.
  */
-private const val GLOW_ALPHA = 0.62f
+private const val GLOW_ALPHA = 0.68f
 
 /**
- * How far the bloom spreads off a letter. Tight, because it is a letter's worth
- * of light now rather than a word's: a wide radius on something this small is
- * a smudge behind the text instead of a glow coming off it.
+ * How far the bloom spreads off active lyrics. Balanced so both line-synced
+ * halos and word-synced blooms read as luminous light rather than a smudge.
  */
-private val GLOW_RADIUS = 6.dp
+private val GLOW_RADIUS = 8.dp
 
 /**
  * Room reserved inside each copy of a line for the halo to spread into.
@@ -247,7 +246,19 @@ private val GLOW_RADIUS = 6.dp
  * out identically, and the list gives the width back by taking it off its own
  * padding and row spacing.
  */
-private val GLOW_ROOM = 10.dp
+private val GLOW_ROOM = 12.dp
+
+/** Relative glow strength for line-synced lyrics (Spotify/LRCLIB/YouTube). */
+private const val LINE_GLOW_SCALE = 0.56f
+
+/** Ambient glow ratio on already-sung words in word-synced lyrics. */
+private const val AMBIENT_SWEPT_RATIO = 0.42f
+
+/** Spotlight glow ratio on the word currently being sung. */
+private const val ACTIVE_WORD_RATIO = 0.68f
+
+/** Soft feather width at the leading edge of the word-synced glow sweep. */
+private val SWEEP_GLOW_FEATHER = 14.dp
 
 /** Applies group alpha while leaving [outset] available for draw overflow. */
 private fun Modifier.alphaLayerWithOutset(alpha: () -> Float, outset: Dp): Modifier = drawWithCache {
@@ -940,10 +951,12 @@ private fun SweptLyricLine(
             modifier = riseAgainst(room),
         )
         if (glowAlpha > 0.01f) {
+            val isLineSynced = line.words.isEmpty()
+            val effectiveGlowAlpha = if (isLineSynced) glowAlpha * LINE_GLOW_SCALE else glowAlpha
             val glowAlphaLayer = if (glowLayerOutset > 0.dp) {
-                Modifier.alphaLayerWithOutset(alpha = { glowAlpha }, outset = glowLayerOutset)
+                Modifier.alphaLayerWithOutset(alpha = { effectiveGlowAlpha }, outset = glowLayerOutset)
             } else {
-                Modifier.graphicsLayer { alpha = glowAlpha }
+                Modifier.graphicsLayer { alpha = effectiveGlowAlpha }
             }
             Text(
                 text = line.text,
@@ -954,26 +967,29 @@ private fun SweptLyricLine(
                 modifier = glowAlphaLayer
                     .blur(glowRadius, BlurredEdgeTreatment.Unbounded)
                     .then(room)
-                    // Each letter is masked to its own brightness with DstIn,
-                    // which needs a layer of its own to erase into — against the
-                    // backdrop it would take the artwork with it.
-                    .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-                    .drawWithContent {
-                        // Deliberately not the shared sweep: that lights
-                        // everything sung so far, and this lights only the words
-                        // being held. Most lines draw nothing here at all, which
-                        // is the whole difference between this and a halo
-                        // travelling under the highlight.
-                        val measured = layout ?: return@drawWithContent
-                        glowGrown(
-                            layout = measured,
-                            line = line,
-                            positionMs = drawnAt(),
-                            inset = glowRoom.toPx(),
-                            peak = WORD_RISE.toPx(),
-                            growth = growth,
-                        )
-                    },
+                    .then(
+                        if (isLineSynced) {
+                            // Line-synced lyrics (Spotify/LRCLIB/YouTube): pure cached blurred
+                            // halo with zero offscreen compositing or per-frame drawWithContent.
+                            Modifier
+                        } else {
+                            Modifier
+                                .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+                                .drawWithContent {
+                                    val measured = layout ?: return@drawWithContent
+                                    glowWordSynced(
+                                        layout = measured,
+                                        line = line,
+                                        phase = phase,
+                                        positionMs = drawnAt(),
+                                        inset = glowRoom.toPx(),
+                                        peak = WORD_RISE.toPx(),
+                                        featherPx = SWEEP_GLOW_FEATHER.toPx(),
+                                        growth = growth,
+                                    )
+                                }
+                        },
+                    ),
             )
         }
         Text(
@@ -1000,6 +1016,144 @@ private fun SweptLyricLine(
             ),
         )
     }
+}
+
+/**
+ * Multi-tier luminous bloom for word-synced lyrics:
+ * - Already-sung words carry a soft ambient trail ([AMBIENT_SWEPT_RATIO]).
+ * - The word currently being sung glows brighter ([ACTIVE_WORD_RATIO]).
+ * - Held/carried notes ([LyricLine.growingWords]) bloom up to full strength letter by letter.
+ */
+private fun ContentDrawScope.glowWordSynced(
+    layout: TextLayoutResult,
+    line: LyricLine,
+    phase: Int,
+    positionMs: Long,
+    inset: Float,
+    peak: Float,
+    featherPx: Float,
+    growth: CharGrowth,
+) {
+    if (phase == PHASE_BEFORE) return
+    drawContent()
+    if (phase == PHASE_AFTER) {
+        // Outgoing line: freeze at ambient ratio and let outer alphaLayerWithOutset fade it out.
+        drawRect(
+            color = Color.White.copy(alpha = AMBIENT_SWEPT_RATIO),
+            blendMode = BlendMode.DstIn,
+        )
+        return
+    }
+
+    // Active word-synced line: mask to swept progress first, then boost active word & held notes.
+    val revealed = line.revealedChars(positionMs)
+    val length = layout.layoutInput.text.length
+    if (revealed <= 0f || length <= 0) {
+        drawRect(color = Color.Transparent, blendMode = BlendMode.Clear)
+        return
+    }
+
+    val charIdx = revealed.toInt().coerceIn(0, length - 1)
+    val charFrac = (revealed - charIdx).coerceIn(0f, 1f)
+    val activeVisualLine = layout.getLineForOffset(charIdx)
+    val cLeft = layout.xOn(charIdx, activeVisualLine, inset)
+    val cRight = layout.xOn((charIdx + 1).coerceAtMost(length), activeVisualLine, inset)
+    val frontierX = cLeft + (cRight - cLeft) * charFrac
+
+    for (vLine in 0 until layout.lineCount) {
+        val top = layout.getLineTop(vLine) + inset - peak
+        val bottom = layout.getLineBottom(vLine) + inset + peak
+        when {
+            vLine < activeVisualLine -> {
+                drawRect(
+                    color = Color.White.copy(alpha = AMBIENT_SWEPT_RATIO),
+                    topLeft = Offset(0f, top),
+                    size = Size(size.width, bottom - top),
+                    blendMode = BlendMode.DstIn,
+                )
+            }
+            vLine == activeVisualLine -> {
+                val leftEnd = (frontierX - featherPx).coerceAtLeast(0f)
+                if (leftEnd > 0f) {
+                    drawRect(
+                        color = Color.White.copy(alpha = AMBIENT_SWEPT_RATIO),
+                        topLeft = Offset(0f, top),
+                        size = Size(leftEnd, bottom - top),
+                        blendMode = BlendMode.DstIn,
+                    )
+                }
+                val rightStart = frontierX.coerceAtMost(size.width)
+                if (size.width > rightStart) {
+                    drawRect(
+                        color = Color.Transparent,
+                        topLeft = Offset(rightStart, top),
+                        size = Size(size.width - rightStart, bottom - top),
+                        blendMode = BlendMode.Clear,
+                    )
+                }
+                if (rightStart > leftEnd) {
+                    drawRect(
+                        brush = Brush.horizontalGradient(
+                            0f to Color.White.copy(alpha = AMBIENT_SWEPT_RATIO),
+                            1f to Color.Transparent,
+                            startX = leftEnd,
+                            endX = rightStart,
+                        ),
+                        topLeft = Offset(leftEnd, top),
+                        size = Size(rightStart - leftEnd, bottom - top),
+                        blendMode = BlendMode.DstIn,
+                    )
+                }
+            }
+            else -> {
+                drawRect(
+                    color = Color.Transparent,
+                    topLeft = Offset(0f, top),
+                    size = Size(size.width, bottom - top),
+                    blendMode = BlendMode.Clear,
+                )
+            }
+        }
+    }
+
+    // Spotlight the currently sung word.
+    val activeWordIdx = line.words.indexOfFirst { positionMs in it.startMs..it.endMs }
+    if (activeWordIdx >= 0) {
+        val span = line.wordSpans.getOrNull(activeWordIdx)
+        if (span != null && !span.isEmpty()) {
+            val wFirst = span.first.coerceIn(0, length - 1)
+            val wLast = span.last.coerceIn(wFirst, length - 1)
+            val vStart = layout.getLineForOffset(wFirst)
+            val vEnd = layout.getLineForOffset(wLast)
+            for (vLine in vStart..vEnd) {
+                val segStart = if (vLine == vStart) wFirst else layout.getLineStart(vLine)
+                val segEnd = if (vLine == vEnd) wLast + 1 else layout.getLineEnd(vLine, visibleEnd = true)
+                val x1 = layout.xOn(segStart, vLine, inset)
+                val x2 = layout.xOn(segEnd.coerceAtMost(length), vLine, inset)
+                if (x2 > x1) {
+                    val top = layout.getLineTop(vLine) + inset - peak
+                    val bottom = layout.getLineBottom(vLine) + inset + peak
+                    clipRect(left = x1, top = top, right = x2, bottom = bottom) {
+                        drawContent()
+                        drawRect(
+                            color = Color.White.copy(alpha = ACTIVE_WORD_RATIO),
+                            blendMode = BlendMode.DstIn,
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    // Extra letter-by-letter bloom on held/carried notes.
+    glowGrown(
+        layout = layout,
+        line = line,
+        positionMs = positionMs,
+        inset = inset,
+        peak = peak,
+        growth = growth,
+    )
 }
 
 /**
