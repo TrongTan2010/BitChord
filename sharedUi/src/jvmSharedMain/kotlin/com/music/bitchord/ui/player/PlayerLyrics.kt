@@ -89,6 +89,7 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -980,7 +981,7 @@ private fun SweptLyricLine(
                                     glowWordSynced(
                                         layout = measured,
                                         line = line,
-                                        phase = phase,
+                                        phase = phase.value,
                                         positionMs = drawnAt(),
                                         inset = glowRoom.toPx(),
                                         peak = WORD_RISE.toPx(),
@@ -1134,7 +1135,7 @@ private fun ContentDrawScope.glowWordSynced(
                     val top = layout.getLineTop(vLine) + inset - peak
                     val bottom = layout.getLineBottom(vLine) + inset + peak
                     clipRect(left = x1, top = top, right = x2, bottom = bottom) {
-                        drawContent()
+                        this@glowWordSynced.drawContent()
                         drawRect(
                             color = Color.White.copy(alpha = ACTIVE_WORD_RATIO),
                             blendMode = BlendMode.DstIn,
