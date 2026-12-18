@@ -233,13 +233,13 @@ private const val UNSUNG_ALPHA_STRIP = 0.55f
  * — so a line of quick syllables has no glow at all and a carried note lights
  * up letter by letter, which is where the light was always meant to come from.
  */
-private const val GLOW_ALPHA = 0.55f
+private const val GLOW_ALPHA = 0.5f
 
 /**
  * How far the bloom spreads off active lyrics. Balanced so both line-synced
  * halos and word-synced blooms read as luminous light rather than a smudge.
  */
-private val GLOW_RADIUS = 14.dp
+private val GLOW_RADIUS = 12.dp
 
 /**
  * Room reserved inside each copy of a line for the halo to spread into.
@@ -253,7 +253,7 @@ private val GLOW_RADIUS = 14.dp
 private val GLOW_ROOM = 20.dp
 
 /** Relative glow strength for line-synced lyrics (Spotify/LRCLIB/YouTube). */
-private const val LINE_GLOW_SCALE = 0.85f
+private const val LINE_GLOW_SCALE = 0.8f
 
 /** Ambient glow ratio on already-sung words in word-synced lyrics. */
 private const val AMBIENT_SWEPT_RATIO = 0.62f
@@ -392,8 +392,8 @@ private val GAP_ROW_SPACING = 16.dp
  * only past that does the panel let go. The last entry stands for everything
  * further out, which is most of the list.
  */
-private val LINE_FALLOFF_ALPHA = floatArrayOf(1f, 0.76f, 0.61f, 0.48f, 0.38f)
-private val LINE_FALLOFF_BLUR = arrayOf(0.dp, 0.8.dp, 1.4.dp, 2.dp, 2.8.dp)
+private val LINE_FALLOFF_ALPHA = floatArrayOf(1f, 0.55f, 0.42f, 0.34f, 0.28f)
+private val LINE_FALLOFF_BLUR = arrayOf(0.dp, 1.6.dp, 2.8.dp, 3.8.dp, 4.8.dp)
 
 /**
  * The same falloff for a phone, where the sung line is read from the top and
@@ -403,7 +403,7 @@ private val LINE_FALLOFF_BLUR = arrayOf(0.dp, 0.8.dp, 1.4.dp, 2.dp, 2.8.dp)
  * last entry is still a floor, not zero — the bottom of the screen stays
  * readable at a glance.
  */
-private val LINE_FALLOFF_ALPHA_PHONE = floatArrayOf(1f, 0.7f, 0.54f, 0.43f, 0.35f, 0.3f)
+private val LINE_FALLOFF_ALPHA_PHONE = floatArrayOf(1f, 0.5f, 0.4f, 0.33f, 0.28f, 0.25f)
 
 /**
  * The shape of the page the lyrics are going to fill.
