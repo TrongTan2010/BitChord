@@ -233,13 +233,13 @@ private const val UNSUNG_ALPHA_STRIP = 0.55f
  * — so a line of quick syllables has no glow at all and a carried note lights
  * up letter by letter, which is where the light was always meant to come from.
  */
-private const val GLOW_ALPHA = 0.68f
+private const val GLOW_ALPHA = 0.55f
 
 /**
  * How far the bloom spreads off active lyrics. Balanced so both line-synced
  * halos and word-synced blooms read as luminous light rather than a smudge.
  */
-private val GLOW_RADIUS = 8.dp
+private val GLOW_RADIUS = 14.dp
 
 /**
  * Room reserved inside each copy of a line for the halo to spread into.
@@ -250,19 +250,19 @@ private val GLOW_RADIUS = 8.dp
  * out identically, and the list gives the width back by taking it off its own
  * padding and row spacing.
  */
-private val GLOW_ROOM = 12.dp
+private val GLOW_ROOM = 20.dp
 
 /** Relative glow strength for line-synced lyrics (Spotify/LRCLIB/YouTube). */
-private const val LINE_GLOW_SCALE = 0.56f
+private const val LINE_GLOW_SCALE = 0.85f
 
 /** Ambient glow ratio on already-sung words in word-synced lyrics. */
-private const val AMBIENT_SWEPT_RATIO = 0.42f
+private const val AMBIENT_SWEPT_RATIO = 0.62f
 
 /** Spotlight glow ratio on the word currently being sung. */
-private const val ACTIVE_WORD_RATIO = 0.68f
+private const val ACTIVE_WORD_RATIO = 0.9f
 
 /** Soft feather width at the leading edge of the word-synced glow sweep. */
-private val SWEEP_GLOW_FEATHER = 14.dp
+private val SWEEP_GLOW_FEATHER = 24.dp
 
 /** Applies group alpha while leaving [outset] available for draw overflow. */
 private fun Modifier.alphaLayerWithOutset(alpha: () -> Float, outset: Dp): Modifier = drawWithCache {
