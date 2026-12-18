@@ -41,7 +41,7 @@ object SpotifyLyrics {
      * a YouTube music video with a long visual intro/outro).
      */
     internal const val DURATION_TOLERANCE_MS = 3_500L
-    private const val MAX_ALIGN_SHIFT_MS = 45_000L
+    internal const val MAX_ALIGN_SHIFT_MS = 120_000L
     private const val ALIGN_CONSISTENCY_MS = 1_500L
 
     suspend fun lyrics(
@@ -84,7 +84,7 @@ object SpotifyLyrics {
         parsed
     }
 
-    private suspend fun fetchYouTubeAnchor(videoId: String): List<LyricLine>? {
+    internal suspend fun fetchYouTubeAnchor(videoId: String): List<LyricLine>? {
         if (!YOUTUBE_ID.matches(videoId)) return null
         val ytm = runCatching { YouTubeMusicLyrics.lyrics(videoId) }.getOrNull()
             ?.takeIf { lines -> lines.any { !it.isGap && it.timeMs > 0L } }

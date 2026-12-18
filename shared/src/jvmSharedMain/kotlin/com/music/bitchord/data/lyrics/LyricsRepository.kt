@@ -282,7 +282,41 @@ object LyricsRepository {
             LyricsSource.GENIUS -> Genius.lyrics(title, artist)
         }
         // An instrumental's "pure music, please enjoy" is no lyrics, whoever relays it.
-        return found?.takeUnless(KuGou::isInstrumentalNotice)
+        val clean = found?.takeUnless(KuGou::isInstrumentalNotice) ?: return null
+        return alignToPlayingVideo(source, videoId, clean)
+    }
+
+    /** Largest shift worth applying: below this the lyrics already agree with the video. */
+    private const val MIN_ALIGN_SHIFT_MS = 700L
+
+    /** How long the video's own captions may take before the lyrics are shown unshifted. */
+    private const val ANCHOR_TIMEOUT_MS = 4_000L
+
+    /**
+     * Studio lyrics (LRCLIB, KuGou, Spotify...) are timed against the studio master. The
+     * playing audio is often a music video or upload with a different intro, so every
+     * line lands early or late — sometimes by a minute. The video's own timed captions
+     * say where the same lines really are; when enough lines agree, shift onto them.
+     * Unmatched or unreliable captions leave the lyrics exactly as the source gave them.
+     */
+    private suspend fun alignToPlayingVideo(
+        source: LyricsSource,
+        videoId: String,
+        lines: List<LyricLine>,
+    ): List<LyricLine> {
+        if (source == LyricsSource.YOUTUBE_MUSIC || source == LyricsSource.YOUTUBE_TRANSCRIPT ||
+            source == LyricsSource.SPOTIFY || source == LyricsSource.SIMP_MUSIC
+        ) {
+            return lines
+        }
+        if (lines.none { !it.isGap && it.timeMs > 0L }) return lines
+        val anchor = withTimeoutOrNull(ANCHOR_TIMEOUT_MS) {
+            runCatching { SpotifyLyrics.fetchYouTubeAnchor(videoId) }.getOrNull()
+        } ?: return lines
+        val aligned = SpotifyLyrics.alignLyricsToAnchor(lines, anchor) ?: return lines
+        val before = lines.firstOrNull { !it.isGap && it.timeMs > 0L }?.timeMs ?: return lines
+        val after = aligned.firstOrNull { !it.isGap && it.timeMs > 0L }?.timeMs ?: return lines
+        return if (kotlin.math.abs(after - before) >= MIN_ALIGN_SHIFT_MS) aligned else lines
     }
 
     /**
