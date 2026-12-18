@@ -7098,6 +7098,7 @@ private fun UpdateDialogHost(
     onClose: () -> Unit,
 ) {
     val context = LocalContext.current
+    val updateScope = rememberCoroutineScope()
     UpdateAvailableDialog(
         version = update.version,
         notes = update.notes,
@@ -7108,7 +7109,7 @@ private fun UpdateDialogHost(
         onDismiss = onClose,
         onDownload = {
             if (update.apkUrl != null) {
-                AppUpdateChecker.startDownload(context)
+                updateScope.launch { AppUpdateChecker.downloadApk(context) }
             } else {
                 context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(update.releaseUrl)))
                 onClose()
