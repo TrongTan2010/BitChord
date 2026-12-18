@@ -1,10 +1,11 @@
 package com.music.bitchord
 
 import com.music.bitchord.data.model.CatalogSource
-import kotlin.test.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertNotEquals
-import kotlin.test.assertNull
+import org.junit.Test
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
+import com.music.bitchord.ui.MainViewModel
 
 class HomeCatalogIdentityTest {
     @Test
