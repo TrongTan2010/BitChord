@@ -152,7 +152,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val currentShelves = (_home.value as? UiState.Success)?.data
         if (!currentShelves.isNullOrEmpty()) {
             homeFeedCache[previous] = CachedHomeFeed(
-                identity = listenerKey(),
+                identity = homeCatalogIdentity(
+                    previous,
+                    listenerKey(),
+                    AppSettings.soundcloudUsername.value,
+                    AppSettings.spotifySpdcToken.value,
+                ),
                 shelves = currentShelves,
                 continuation = if (previous == CatalogSource.YOUTUBE_MUSIC) homeContinuation else null,
                 cachedAtMs = System.currentTimeMillis(),
@@ -1647,6 +1652,20 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             }
         }
         viewModelScope.launch {
+            combine(
+                AppSettings.spotifySpdcToken,
+                AppSettings.soundcloudOauthToken,
+                AppSettings.soundcloudUsername,
+            ) { _, _, _ -> Unit }
+                .drop(1)
+                .collect {
+                    homeFeedCache.remove(_homeCatalogSource.value)
+                    if (_homeCatalogSource.value != CatalogSource.YOUTUBE_MUSIC) {
+                        loadHomeInternal(forceRefresh = true)
+                    }
+                }
+        }
+        viewModelScope.launch {
             // Emptied from Settings while the folder sits open underneath.
             AudioCache.contentsChanged.drop(1).collect {
                 if (_detailStack.value.any { page -> page.browseId == CACHE_FOLDER_BROWSE_ID }) {
@@ -1898,7 +1917,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun loadHome() = loadHomeInternal(forceRefresh = true)
 
     private fun loadHomeInternal(forceRefresh: Boolean) {
-        val identity = listenerKey()
+        val identity = homeCatalogIdentity(
+            _homeCatalogSource.value,
+            listenerKey(),
+            AppSettings.soundcloudUsername.value,
+            AppSettings.spotifySpdcToken.value,
+        )
         val generation = homeLoadGeneration.incrementAndGet()
         val catalogSource = _homeCatalogSource.value
         if (forceRefresh) {
@@ -2138,7 +2162,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun isCurrentHomeLoad(identity: String?, generation: Long) =
-        identity == listenerKey() && generation == homeLoadGeneration.get()
+        identity == currentHomeCatalogIdentity() && generation == homeLoadGeneration.get()
+
+    private fun currentHomeCatalogIdentity(): String? = homeCatalogIdentity(
+        _homeCatalogSource.value,
+        listenerKey(),
+        AppSettings.soundcloudUsername.value,
+        AppSettings.spotifySpdcToken.value,
+    )
 
     private fun publishHomeShelves(shelves: List<HomeShelf>, prepend: Boolean = false) {
         val existing = (_home.value as? UiState.Success)?.data.orEmpty()
@@ -2153,7 +2184,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             }
             _home.value = UiState.Success(updated)
             homeFeedCache[source] = CachedHomeFeed(
-                identity = listenerKey(),
+                identity = currentHomeCatalogIdentity(),
                 shelves = updated,
                 continuation = if (source == CatalogSource.YOUTUBE_MUSIC) homeContinuation else null,
                 cachedAtMs = System.currentTimeMillis(),
@@ -2166,7 +2197,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             val updated = existing + added
             _home.value = UiState.Success(updated)
             homeFeedCache[source] = CachedHomeFeed(
-                identity = listenerKey(),
+                identity = currentHomeCatalogIdentity(),
                 shelves = updated,
                 continuation = if (source == CatalogSource.YOUTUBE_MUSIC) homeContinuation else null,
                 cachedAtMs = System.currentTimeMillis(),
@@ -3090,6 +3121,25 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     companion object {
+        /**
+         * Identity of the account whose Home feed is being cached. Catalog
+         * providers do not share the YouTube listener key, so using only
+         * [listenerKey] would let an anonymous/provider feed reuse another
+         * account's shelves after switching sources or signing in again.
+         */
+        internal fun homeCatalogIdentity(
+            source: CatalogSource,
+            listenerKey: String?,
+            soundcloudUsername: String,
+            spotifyToken: String,
+        ): String? = when (source) {
+            CatalogSource.YOUTUBE_MUSIC -> listenerKey
+            CatalogSource.SOUNDCLOUD -> soundcloudUsername.trim().takeIf { it.isNotEmpty() }
+                ?.let { "soundcloud:user:${it.lowercase(Locale.ROOT)}" }
+            CatalogSource.SPOTIFY -> spotifyToken.takeIf { it.isNotBlank() }
+                ?.let { "spotify:session:${it.hashCode().toUInt().toString(16)}" }
+        }
+
         /** Today's Top Picks row, kept so the next launch paints it before any request. */
         private const val TOP_PICKS_FILE = "top_picks_v4.json"
 
